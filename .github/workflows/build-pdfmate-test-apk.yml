@@ -282,7 +282,7 @@ jobs:
 
   android-integration-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -383,11 +383,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated -camera-front none
-          script: |
-            mkdir -p device-logs
-            adb logcat -c
-            adb install -r -g buildapp/build/app/outputs/flutter-apk/app-debug.apk
-            cd buildapp && timeout 15m flutter test integration_test/app_smoke_test.dart -d emulator-5554 --reporter expanded > ../device-logs/flutter-test.log 2>&1; result=$?; cat ../device-logs/flutter-test.log; adb logcat -d -v threadtime > ../device-logs/logcat.txt; adb shell dumpsys activity activities > ../device-logs/activities.txt; exit $result
+          script: bash scripts/run_android_emulator_integration.sh
 
       - name: Upload Android test diagnostics
         if: always()
