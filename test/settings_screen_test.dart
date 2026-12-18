@@ -10,13 +10,13 @@ void main() {
       onThemeChanged: (_) async {},
       onAutoSaveChanged: (_) async { if (fail) throw StateError('storage failed'); },
     )));
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('settings_auto_save')), matching: find.byType(Switch)));
     await tester.pump();
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    expect(tester.widget<Switch>(find.descendant(of: find.byKey(const ValueKey('settings_auto_save')), matching: find.byType(Switch))).value, isTrue);
     fail = true;
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('settings_auto_save')), matching: find.byType(Switch)));
     await tester.pump();
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    expect(tester.widget<Switch>(find.descendant(of: find.byKey(const ValueKey('settings_auto_save')), matching: find.byType(Switch))).value, isTrue);
     expect(find.text('Could not save settings. Please retry.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -42,8 +42,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Auto-save a copy to Downloads'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings_optional_diagnostics')), findsOneWidget);
 
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('settings_auto_save')), matching: find.byType(Switch)));
     await tester.pump();
     expect(autoSaveValue, isTrue);
   });

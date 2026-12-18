@@ -4,6 +4,7 @@ import 'dart:io' show File, Platform;
 import 'package:camera/camera.dart';
 import 'package:document_scan/document_scan.dart';
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart' show openAppSettings;
 
 import 'manual_crop_screen.dart';
 import 'scan_temp_session.dart';
@@ -12,7 +13,8 @@ import 'scan_capture_gate.dart';
 import 'crop_geometry.dart';
 
 class LiveScannerScreen extends StatefulWidget {
-  const LiveScannerScreen({super.key});
+  const LiveScannerScreen({super.key, this.photoMode = false});
+  final bool photoMode;
 
   @override
   State<LiveScannerScreen> createState() => _LiveScannerScreenState();
@@ -46,8 +48,8 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
 
   Future<void> _queueCamera(Future<void> Function() action) {
     final next = _cameraQueue.then((_) => action());
-    _cameraQueue = next.catchError((Object error) {
-      _fail('Camera error: $error');
+    _cameraQueue = next.catchError((Object _) {
+      _fail('The camera stopped responding. Try again.');
     });
     return _cameraQueue;
   }
@@ -59,11 +61,13 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
   bool _ready = false;
   String _hint = 'Starting camera…';
   String? _error;
+  bool _cameraPermissionRecovery = false;
   double? _detectAspect;
 
   @override
   void initState() {
     super.initState();
+    _autoCapture = !widget.photoMode;
     WidgetsBinding.instance.addObserver(this);
     _start();
   }
@@ -73,7 +77,12 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
   Future<void> _startCamera() async {
     if (_disposed || !_foreground || !mounted) return;
     if (_controller != null || _starting) return;
-    _starting = true;
+    setState(() {
+      _starting = true;
+      _error = null;
+      _cameraPermissionRecovery = false;
+      _hint = 'Starting camera…';
+    });
     try {
       final cameras = await availableCameras();
       if (cameras.isEmpty) {
@@ -88,7 +97,7 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
 
       final controller = CameraController(
         back,
-        ResolutionPreset.veryHigh,
+        widget.photoMode ? ResolutionPreset.max : ResolutionPreset.veryHigh,
         enableAudio: false,
         imageFormatGroup: Platform.isIOS
             ? ImageFormatGroup.bgra8888
@@ -113,22 +122,50 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
       });
     } on CameraException catch (e) {
       await _teardownCamera();
-      _fail('Camera unavailable: ${e.description ?? e.code}');
-    } catch (e) {
+      final failure = scannerCameraFailure(e.code);
+      _fail(failure.message, offerSettings: failure.offerSettings);
+    } catch (_) {
       await _teardownCamera();
-      _fail('Could not start camera: $e');
+      _fail('Could not start the camera. Try again.');
     } finally {
       _starting = false;
     }
   }
 
-  void _fail(String value) {
+  void _fail(String value, {bool offerSettings = false}) {
     if (!mounted || _disposed) return;
     setState(() {
       _ready = false;
       _error = value;
       _hint = value;
+      _cameraPermissionRecovery = offerSettings;
     });
+  }
+
+  void _retryCamera() {
+    if (_starting || _capturing || _confirmingExit || !_foreground || _disposed) return;
+    setState(() {
+      _ready = false;
+      _error = null;
+      _cameraPermissionRecovery = false;
+      _hint = 'Starting camera…';
+    });
+    unawaited(_queueCamera(() async {
+      await _teardownCamera();
+      await _startCamera();
+    }));
+  }
+
+  Future<void> _openCameraSettings() async {
+    try {
+      if (await openAppSettings()) return;
+    } catch (_) {
+      // A settings intent can be unavailable. The scanner remains retryable.
+    }
+    if (mounted && !_disposed) {
+      _fail('Allow camera access in device settings, then try again.',
+          offerSettings: true);
+    }
   }
 
   ScanInput? _toScanInput(CameraImage image, int rotation) {
@@ -164,7 +201,7 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
   }
 
   void _onDetection(DetectionEvent event) {
-    if (!mounted || _capturing) return;
+    if (!mounted || _capturing || _confirmingExit || !_foreground) return;
 
     final shouldCapture = _analyzer.add(event, _captureClock.elapsed);
     _captureStatus = _analyzer.status;
@@ -186,8 +223,8 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
         });
       case DetectionSkipped():
         if (mounted) setState(() {});
-      case DetectionError(:final error):
-        setState(() => _error = 'Detection error: $error');
+      case DetectionError():
+        setState(() => _error = 'Document detection failed. Adjust the page or capture manually.');
     }
 
     if (shouldCapture && _autoCapture && !_capturing) {
@@ -284,6 +321,14 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
       capturedPhotoPath = capturedPath;
       _tempSession.own(capturedPath);
 
+      if (widget.photoMode) {
+        // Persist the actual still-camera file, never an analyzer/preview frame.
+        final file = await _drafts.append(await File(capturedPath).readAsBytes());
+        _tempSession.own(file.path);
+        if (mounted) setState(() { _pages.add(file); _hint = 'Photo ${_pages.length} added'; });
+        return;
+      }
+
       final detected = await _detector.detect(
         ScanInput.file(capturedPath),
         sensitivity: DetectionSensitivity.strict,
@@ -308,8 +353,8 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
           _hint = 'Page ${_pages.length} added';
         });
       }
-    } catch (e) {
-      if (mounted) setState(() => _error = 'Capture failed: $e');
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not capture the page. Try again.');
     } finally {
       if (capturedPhotoPath != null) {
         await _tempSession.deletePath(capturedPhotoPath);
@@ -332,8 +377,8 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
               await _resumeStream(current);
             }
           });
-        } catch (e) {
-          if (mounted) setState(() => _error = 'Camera restart failed: $e');
+        } catch (_) {
+          if (mounted) _fail('The camera could not restart. Try again.');
         }
       }
       if (mounted) {
@@ -352,23 +397,28 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
     try {
       await controller.setFlashMode(next ? FlashMode.torch : FlashMode.off);
       if (mounted) setState(() => _torch = next);
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Torch is not available on this camera.');
+    }
   }
 
   Future<void> _requestExit() async {
     if (_capturing || _confirmingExit) return;
     _confirmingExit = true;
     final choice = await showDialog<String>(context: context, builder: (context) => AlertDialog(
-      title: const Text('Keep your scanned pages?'),
-      content: const Text('Save these pages as a PDF, continue scanning, or discard them.'),
+      title: const Text('Keep your captured images?'),
+      content: const Text('Continue to choose JPG or PDF, keep scanning, or discard these images.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, 'continue'), child: const Text('Continue scanning')),
         TextButton(onPressed: () => Navigator.pop(context, 'discard'), child: const Text('Discard')),
-        FilledButton(onPressed: () => Navigator.pop(context, 'save'), child: const Text('Save PDF')),
+        FilledButton(onPressed: () => Navigator.pop(context, 'save'), child: const Text('Continue to save')),
       ],
     ));
     _confirmingExit = false;
     if (!mounted) return;
+    // A stable page must complete a fresh hold after a modal interrupts scanning.
+    _analyzer.reset();
+    setState(() => _captureStatus = AutoCaptureStatus.searching);
     if (choice == 'save') { _finish(); }
     if (choice == 'discard') {
       setState(() => _leaving = true);
@@ -387,6 +437,26 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) Navigator.of(context).pop<List<String>>(paths);
     });
+  }
+
+  Future<void> _editPages(List<File> pages, {File? removed}) async {
+    if (_capturing || _confirmingExit) return;
+    setState(() => _capturing = true);
+    try {
+      final paths = pages.map((page) => page.path).toList();
+      if (removed == null) {
+        await _drafts.persistOrder(paths);
+      } else {
+        await _drafts.removePage(paths, removed.path);
+        _tempSession.forget(removed.path);
+      }
+      if (!mounted) return;
+      setState(() { _pages.clear(); _pages.addAll(pages); });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not update scan pages. Try again.');
+    } finally {
+      if (mounted) setState(() => _capturing = false);
+    }
   }
 
   Future<void> _teardown() => _queueCamera(_teardownCamera);
@@ -438,7 +508,7 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         title: Text(
-          _pages.isEmpty ? 'Scan document' : '${_pages.length} page(s)',
+          _pages.isEmpty ? (widget.photoMode ? 'Capture original photo' : 'Scan document') : '${_pages.length} page(s)',
         ),
         actions: [
           IconButton(
@@ -471,15 +541,11 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
         ],
       ),
       body: !_ready || controller == null || !controller.value.isInitialized
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  _error ?? _hint,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white),
-                ),
-              ),
+          ? ScannerCameraStatus(
+              message: _error ?? _hint,
+              waiting: _error == null,
+              onRetry: _retryCamera,
+              onOpenSettings: _cameraPermissionRecovery ? _openCameraSettings : null,
             )
           : Column(
               children: [
@@ -510,6 +576,7 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
                                 child: Center(
                                   child: FloatingActionButton.large(
                                     heroTag: 'scanner_shutter',
+                                    tooltip: widget.photoMode ? 'Capture photo' : 'Capture document page',
                                     backgroundColor: Colors.white,
                                     foregroundColor: Colors.black,
                                     onPressed: _capturing
@@ -535,10 +602,11 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
                       padding: const EdgeInsets.all(8),
                       itemCount: _pages.length,
                       onReorderItem: (oldIndex, newIndex) {
-                        setState(() {
-                          final page = _pages.removeAt(oldIndex);
-                          _pages.insert(newIndex, page);
-                        });
+                        if (_capturing) return;
+                        final reordered = List<File>.from(_pages);
+                        final page = reordered.removeAt(oldIndex);
+                        reordered.insert(newIndex, page);
+                        unawaited(_editPages(reordered));
                       },
                       itemBuilder: (context, index) {
                         return Container(
@@ -563,22 +631,18 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
                                 child: Material(
                                   color: Colors.black54,
                                   shape: const CircleBorder(),
-                                  child: InkWell(
-                                    customBorder: const CircleBorder(),
-                                    onTap: () {
+                                  child: IconButton(
+                                    tooltip: 'Remove page ${index + 1}',
+                                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                                    onPressed: _capturing ? null : () {
                                       final page = _pages[index];
-                                      setState(() => _pages.removeAt(index));
-                                      unawaited(
-                                        _tempSession.deletePath(page.path),
-                                      );
+                                      final remaining = List<File>.from(_pages)..removeAt(index);
+                                      unawaited(_editPages(remaining, removed: page));
                                     },
-                                    child: const Padding(
-                                      padding: EdgeInsets.all(4),
-                                      child: Icon(
-                                        Icons.close,
-                                        color: Colors.white,
-                                        size: 16,
-                                      ),
+                                    icon: const Icon(
+                                      Icons.close,
+                                      color: Colors.white,
+                                      size: 18,
                                     ),
                                   ),
                                 ),
@@ -612,6 +676,54 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
                   ),
               ],
             ),
+    ));
+  }
+}
+
+/// Map plugin error codes to actionable text without displaying raw exceptions,
+/// which can contain device or file details.
+({String message, bool offerSettings}) scannerCameraFailure(String code) {
+  final normalized = code.toLowerCase();
+  if (normalized.contains('accessrestricted')) {
+    return (message: 'Camera access is restricted on this device.', offerSettings: true);
+  }
+  if (normalized.contains('accessdenied') || normalized.contains('permission')) {
+    return (message: 'Camera permission is required to scan. Allow it in device settings, or try again.', offerSettings: true);
+  }
+  return (message: 'Could not start the camera. Try again.', offerSettings: false);
+}
+
+/// The camera status/recovery view can be tested without a real camera plugin.
+class ScannerCameraStatus extends StatelessWidget {
+  const ScannerCameraStatus({super.key, required this.message,
+    required this.waiting, required this.onRetry, this.onOpenSettings});
+
+  final String message;
+  final bool waiting;
+  final VoidCallback onRetry;
+  final VoidCallback? onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(child: SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (waiting) const CircularProgressIndicator(color: Colors.white)
+          else const Icon(Icons.camera_alt_outlined, color: Colors.white, size: 48),
+          const SizedBox(height: 16),
+          Semantics(liveRegion: true, child: Text(message,
+            textAlign: TextAlign.center, style: const TextStyle(color: Colors.white))),
+          if (!waiting) ...[
+            const SizedBox(height: 20),
+            FilledButton.icon(onPressed: onRetry, icon: const Icon(Icons.refresh),
+              label: const Text('Retry camera')),
+            if (onOpenSettings != null) TextButton(onPressed: onOpenSettings,
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
+              child: const Text('Open device settings')),
+          ],
+        ]),
+      ),
     ));
   }
 }

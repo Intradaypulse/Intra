@@ -1,3 +1,4 @@
+import 'downloads_screen.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -21,9 +22,13 @@ import 'telemetry_service.dart';
 import 'signature_placement_screen.dart';
 import 'ads_service.dart';
 import 'file_store.dart';
+import 'home_tools.dart';
+import 'removed_pdfs_screen.dart';
 import 'live_scanner_screen.dart';
 import 'lru_future_cache.dart';
 import 'pdf_service.dart';
+import 'pdf_password_dialog.dart';
+import 'pdf_name_dialog.dart';
 import 'pdf_viewer.dart';
 import 'scan_draft_store.dart';
 
@@ -111,7 +116,7 @@ class _PDFMateAppState extends State<PDFMateApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'PDFMate',
+      title: 'ScanLumo',
       theme: pdfMateTheme(Brightness.light),
       darkTheme: pdfMateTheme(Brightness.dark),
       themeMode: _themeMode,
@@ -157,7 +162,7 @@ class _LaunchScreen extends StatelessWidget {
             ),
             const SizedBox(height: 18),
             Text(
-              'PDFMate',
+              'ScanLumo',
               style: Theme.of(
                 context,
               ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800),
@@ -264,7 +269,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _recoverFiles() async {
     try {
       final outputs = await _service.recoverableOutputs();
-      await _store.addMany([for (final file in outputs)
+      await _store.recoverMissing([for (final file in outputs)
         PdfRecord(path: file.path, name: file.uri.pathSegments.last,
           createdAt: await file.lastModified())]);
       await _loadFiles();
@@ -357,7 +362,7 @@ class _HomeScreenState extends State<HomeScreen> {
       MaterialBanner(
         content: Text(
           automatic
-              ? 'PDF is safe inside PDFMate, but the Downloads backup failed. '
+              ? 'PDF is safe inside ScanLumo, but the Downloads backup failed. '
                     'Retry to create the external copy.'
               : 'Could not save the PDF to Downloads: $error',
         ),
@@ -404,16 +409,20 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _register(File file) async {
+  Future<void> _register(
+    File file, {
+    String? displayName,
+    bool autoExport = true,
+  }) async {
     final record = PdfRecord(
       path: file.path,
-      name: file.uri.pathSegments.last,
+      name: displayName ?? file.uri.pathSegments.last,
       createdAt: DateTime.now(),
     );
     await _store.add(record);
 
     if (!mounted) return;
-    if (widget.autoSaveDownloads) {
+    if (autoExport && widget.autoSaveDownloads) {
       try {
         await _service.savePdfToDownloads(file);
       } catch (error) {
@@ -422,6 +431,31 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     await _loadFiles();
+  }
+
+  Future<void> _importPdf() async {
+    if (_busy || _externalAction) return;
+    _externalAction = true;
+    setState(() => _busy = true);
+    try {
+      final imported = await _service.pickAndImportPdf();
+      if (imported == null || !mounted) return;
+      final (file, name) = imported;
+      // Opening an existing PDF should not silently copy it to public Downloads.
+      await _register(file, displayName: name, autoExport: false);
+      if (mounted) _openPath(file.path, name);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Unable to open this PDF. Check the file and try again.'),
+          ),
+        );
+      }
+    } finally {
+      _externalAction = false;
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _runFileTask(String label, Future<File?> Function() task) async {
@@ -472,20 +506,49 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _scan() async {
+  Future<void> _scan({bool photoMode = false}) async {
     final pages = await Navigator.of(context).push<List<String>>(
-      MaterialPageRoute(builder: (_) => const LiveScannerScreen()),
+      MaterialPageRoute(builder: (_) => LiveScannerScreen(photoMode: photoMode)),
     );
-    if (pages != null && pages.isNotEmpty) await _saveScan(pages);
+    if (pages == null || pages.isEmpty || !mounted) return;
+    final format = await showDialog<String>(context: context, builder: (context) => SimpleDialog(
+      title: const Text('Save captured images'),
+      children: [
+        SimpleDialogOption(onPressed: () => Navigator.pop(context, 'jpg'), child: const Text('Save JPG images to Gallery')),
+        SimpleDialogOption(onPressed: () => Navigator.pop(context, 'pdf'), child: const Text('Convert to PDF')),
+        SimpleDialogOption(onPressed: () => Navigator.pop(context, 'both'), child: const Text('Save JPG images, then create PDF')),
+      ],
+    ));
+    if (format != null) await _saveCaptured(pages, format);
+  }
+
+  Future<void> _saveCaptured(List<String> pages, String format) async {
+    if (!mounted || _busy) return;
+    if (format == 'pdf') { await _saveScan(pages); return; }
+    setState(() => _busy = true);
+    var saved = false;
+    try {
+      await _scanDrafts.exportJpgs(pages, _service.saveJpgToGallery);
+      if (format == 'jpg') { await _scanDrafts.discard(pages); }
+      saved = true;
+      if (mounted) { ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Saved ${pages.length} JPG image(s) to Gallery'))); }
+    } catch (error) {
+      if (mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('JPG export incomplete: $error. Captured images are retained.'),
+        action: SnackBarAction(label: 'Retry', onPressed: () => _saveCaptured(pages, format)),
+      )); }
+    } finally { if (mounted) setState(() => _busy = false); }
+    if (saved && format == 'both') { await _saveScan(pages); }
   }
 
   Future<void> _saveScan(List<String> pages) async {
     if (!mounted || _busy) return;
     setState(() => _busy = true);
     try {
+      final destination = await _scanDrafts.reserveOutput(pages);
       final output = await _scanDrafts.completedOutput(pages) ??
-          await _service.createScannedPdfFromFiles(pages);
-      await _scanDrafts.rememberOutput(pages, output);
+          await _service.createScannedPdfFromFiles(pages, destination: destination);
       await _register(output);
       await _scanDrafts.discard(pages);
       if (mounted) { ScaffoldMessenger.of(context).showSnackBar(
@@ -637,7 +700,11 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _busy = true);
     File? textFile;
     try {
-      final result = await _service.extractPdfTextToFile();
+      final result = await _service.extractPdfTextToFile(requestPassword: (wrong) async {
+        if (!mounted) return null;
+        return askPdfPassword(context,
+          title: wrong ? 'Wrong password. Try again' : 'PDF password');
+      });
       if (result == null) return;
       textFile = result.$1;
       final text = result.$2;
@@ -662,8 +729,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 try {
                   await SharePlus.instance.share(ShareParams(files: [XFile(textFile!.path)]));
                 } catch (error) {
-                  if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Sharing failed. Please retry: $error')));
+                  if (context.mounted) { ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Sharing failed. Please retry: $error'))); }
                 }
               },
               icon: const Icon(Icons.share_outlined),
@@ -702,9 +769,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (_externalAction) return;
     _externalAction = true;
     try {
-      await SharePlus.instance.share(ShareParams(files: [XFile(record.path)], text: 'Created with PDFMate'));
+      await SharePlus.instance.share(ShareParams(files: [XFile(record.path)], text: 'Created with ScanLumo'));
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sharing failed. Please retry: $error')));
+      if (mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sharing failed. Please retry: $error'))); }
     } finally { _externalAction = false; }
   }
 
@@ -731,35 +798,7 @@ class _HomeScreenState extends State<HomeScreen> {
       RegExp(r'\.pdf$', caseSensitive: false),
       '',
     );
-    final controller = TextEditingController(text: current);
-    final value = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Rename PDF'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            suffixText: '.pdf',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final name = controller.text.trim();
-              if (name.isNotEmpty) Navigator.pop(context, name);
-            },
-            child: const Text('Rename'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
+    final value = await askPdfName(context, initialName: current);
     if (value == null) return;
 
     try {
@@ -781,28 +820,49 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _delete(PdfRecord record) async {
     if (!_recordOperations.add(record.path)) return;
     try {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Delete PDF?'),
-        content: Text(record.name),
+        title: const Text('Remove PDF'),
+        content: Text('${record.name}\n\nRemove from My PDFs keeps the file on your device. Delete from device permanently removes this file.'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.pop(context),
             child: const Text('Cancel'),
           ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, 'device'),
+            child: const Text('Delete from device'),
+          ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
+            onPressed: () => Navigator.pop(context, 'library'),
+            child: const Text('Remove from My PDFs'),
           ),
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed == null) return;
     final file = File(record.path);
-    if (await file.exists()) await file.delete();
-    await _store.remove(record.path);
+    if (confirmed == 'device') {
+      if (await file.exists()) await file.delete();
+      await _store.remove(record.path);
+    } else {
+      await _store.removeFromLibrary(record.path);
+    }
     await _loadFiles();
+    if (confirmed == 'library' && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: const Text('Removed from My PDFs. Storage file kept.'),
+        action: SnackBarAction(label: 'Undo', onPressed: () async {
+          try {
+            await _store.restoreRemoved(record);
+            await _loadFiles();
+          } catch (_) {
+            if (mounted) { ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Could not restore PDF. Try Removed PDFs.'))); }
+          }
+        })));
+    }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not delete PDF: $e')));
     } finally { _recordOperations.remove(record.path); }
@@ -840,14 +900,34 @@ class _HomeScreenState extends State<HomeScreen> {
     final files = _filtered;
     return Scaffold(
       appBar: AppBar(
-        title: const Row(
-          children: [
-            Icon(Icons.picture_as_pdf_rounded),
-            SizedBox(width: 10),
-            Text('PDFMate Beta'),
-          ],
-        ),
+        title: LayoutBuilder(builder: (context, constraints) {
+          // Preserve the wordmark when action buttons consume narrow widths.
+          final compact = constraints.maxWidth < 190;
+          return Row(children: [
+            if (!compact) ...[
+              const Icon(Icons.picture_as_pdf_rounded),
+              const SizedBox(width: 10),
+            ],
+            Flexible(child: Text(
+              'ScanLumo Beta',
+              style: compact
+                  ? Theme.of(context).textTheme.titleMedium
+                  : null,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            )),
+          ]);
+        }),
         actions: [
+          IconButton(tooltip: 'Downloads/PDFMate', icon: const Icon(Icons.folder_open),
+            onPressed: _busy ? null : () => Navigator.of(context).push<void>(
+              MaterialPageRoute(builder: (_) => const DownloadsScreen()))),
+          IconButton(tooltip: 'Removed PDFs', icon: const Icon(Icons.restore_page_outlined),
+            onPressed: _busy ? null : () async {
+              await Navigator.of(context).push<void>(MaterialPageRoute(
+                builder: (_) => RemovedPdfsScreen(store: _store)));
+              await _loadFiles();
+            }),
           if (AdsService.instance.privacyOptionsRequired)
             IconButton(
               tooltip: 'Privacy choices',
@@ -890,16 +970,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   Container(
                     padding: const EdgeInsets.all(22),
                     decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [color.primary, color.primaryContainer],
-                      ),
+                      color: color.primary,
                       borderRadius: BorderRadius.circular(24),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Scan. Edit. Share.',
+                          'Scan. Organize. Share.',
                           style: Theme.of(context).textTheme.headlineMedium
                               ?.copyWith(
                                 fontWeight: FontWeight.w800,
@@ -908,7 +986,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Core PDF tools now work on-device.',
+                          'Scan a document or open a PDF from your device.',
                           style: TextStyle(color: color.onPrimary),
                         ),
                         const SizedBox(height: 18),
@@ -925,6 +1003,20 @@ class _HomeScreenState extends State<HomeScreen> {
                             label: const Text('Scan document'),
                           ),
                         ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: color.onPrimary,
+                              side: BorderSide(color: color.onPrimary),
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                            ),
+                            onPressed: _busy ? null : _importPdf,
+                            icon: const Icon(Icons.folder_open_rounded),
+                            label: const Text('Open PDF'),
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -936,57 +1028,56 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  GridView.count(
-                    crossAxisCount: 2,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                    childAspectRatio: 1.42,
+                  ResponsiveToolGrid(
                     children: [
-                      _ToolCard(
+                      HomeToolCard(
+                        icon: Icons.camera_alt_outlined,
+                        title: 'Camera photo', subtitle: 'Original photo • JPG / PDF',
+                        onTap: _busy ? null : () => _scan(photoMode: true),
+                      ),
+                      HomeToolCard(
                         icon: Icons.image_rounded,
                         title: 'Image to PDF',
-                        subtitle: 'File-backed',
+                        subtitle: 'Photos into a PDF',
                         onTap: _busy ? null : _imagesToPdf,
                       ),
-                      _ToolCard(
+                      HomeToolCard(
                         icon: Icons.compress_rounded,
                         title: 'Compress PDF',
                         subtitle: '3 quality levels',
                         onTap: _busy ? null : _compress,
                       ),
-                      _ToolCard(
+                      HomeToolCard(
                         icon: Icons.call_merge_rounded,
                         title: 'Merge PDF',
                         subtitle: 'Preview + reorder',
                         onTap: _busy ? null : _merge,
                       ),
-                      _ToolCard(
+                      HomeToolCard(
                         icon: Icons.content_cut_rounded,
                         title: 'Split PDF',
-                        subtitle: 'Ranges / every N',
+                        subtitle: 'Custom page ranges',
                         onTap: _busy ? null : _split,
                       ),
-                      _ToolCard(
+                      HomeToolCard(
                         icon: Icons.view_module_rounded,
                         title: 'Organize pages',
                         subtitle: 'Reorder / rotate / delete',
                         onTap: _busy ? null : _organize,
                       ),
-                      _ToolCard(
+                      HomeToolCard(
                         icon: Icons.manage_search_rounded,
                         title: 'OCR PDF',
                         subtitle: 'Multilingual + searchable',
                         onTap: _busy ? null : _ocrPdf,
                       ),
-                      _ToolCard(
+                      HomeToolCard(
                         icon: Icons.draw_rounded,
                         title: 'Sign PDF',
                         subtitle: 'Move / resize / rotate',
                         onTap: _busy ? null : _signPdf,
                       ),
-                      _ToolCard(
+                      HomeToolCard(
                         icon: Icons.lock_rounded,
                         title: 'Protect PDF',
                         subtitle: 'AES-256 + permissions',
@@ -994,7 +1085,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () => _security(SecurityMode.protect),
                       ),
-                      _ToolCard(
+                      HomeToolCard(
                         icon: Icons.lock_open_rounded,
                         title: 'Unlock PDF',
                         subtitle: 'Remove password',
@@ -1002,25 +1093,23 @@ class _HomeScreenState extends State<HomeScreen> {
                             ? null
                             : () => _security(SecurityMode.unlock),
                       ),
-                      _ToolCard(
+                      HomeToolCard(
                         icon: Icons.photo_library_outlined,
                         title: 'PDF to JPG',
                         subtitle: 'Preview + Gallery',
                         onTap: _busy ? null : _pdfToJpg,
                       ),
-                      _ToolCard(
+                      HomeToolCard(
                         icon: Icons.text_fields_rounded,
                         title: 'Extract text',
                         subtitle: 'Embedded text',
                         onTap: _busy ? null : _extractPdfText,
                       ),
-                      _ToolCard(
+                      HomeToolCard(
                         icon: Icons.visibility_rounded,
                         title: 'PDF viewer',
                         subtitle: 'Search + thumbnails',
-                        onTap: _files.isEmpty
-                            ? null
-                            : () => _open(_files.first),
+                        onTap: _busy ? null : _importPdf,
                       ),
                     ],
                   ),
@@ -1243,49 +1332,6 @@ class _HomeScreenState extends State<HomeScreen> {
         label: const Text('Scan'),
       ),
     );
-  }
-}
-
-class _ToolCard extends StatelessWidget {
-  const _ToolCard({
-    required this.icon,
-    required this.title,
-    required this.onTap,
-    this.subtitle = 'Working',
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GlassSurface(child: Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, size: 30),
-              const Spacer(),
-              Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-              Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
-          ),
-        ),
-      ),
-    ));
   }
 }
 

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'ads_service.dart';
 import 'privacy_policy_screen.dart';
 import 'telemetry_service.dart';
+import 'signature_backup_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -116,6 +117,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 8),
           Card(
             child: SwitchListTile(
+              key: const ValueKey('settings_auto_save'),
               secondary: const Icon(Icons.download_done_rounded),
               value: _autoSaveDownloads,
               onChanged: _saving ? null : (value) => _save(
@@ -186,27 +188,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 const Divider(height: 1),
-                ListTile(
-                  key: const ValueKey('settings_firebase_status'),
-                  leading: const Icon(Icons.monitor_heart_outlined),
-                  title: const Text('Firebase services'),
-                  subtitle: Text(
-                    TelemetryService.instance.enabled
-                        ? 'Analytics, Crashlytics and Remote Config are active.'
-                        : TelemetryService.instance.configurationPresent
-                            ? 'Firebase is configured but did not initialize in this session.'
-                            : 'Not configured. Production release requires Firebase project values.',
+                ValueListenableBuilder<bool?>(
+                  valueListenable: TelemetryService.instance.consent,
+                  builder: (context, allowed, _) => SwitchListTile(
+                    key: const ValueKey('settings_optional_diagnostics'),
+                    secondary: const Icon(Icons.monitor_heart_outlined),
+                    value: allowed == true,
+                    title: const Text('Share optional diagnostics'),
+                    subtitle: const Text(
+                      'Off unless you choose to share usage events and crash information. '
+                      'This does not change your ad consent. Restart when changing this option.',
+                    ),
+                    onChanged: _saving || allowed == null ? null : (value) => _save(
+                      () async {
+                        try {
+                          await TelemetryService.instance.setDiagnosticsConsent(value);
+                        } finally {
+                          // A revoked consent uses local configuration immediately.
+                          AdsService.instance.configureInterstitialFrequency(
+                            TelemetryService.instance.interstitialEvery,
+                          );
+                          AdsService.instance.configureAppOpenEnabled(
+                            TelemetryService.instance.appOpenEnabled,
+                          );
+                        }
+                      }, () {},
+                    ),
                   ),
-                  trailing: Icon(
-                    TelemetryService.instance.enabled
-                        ? Icons.cloud_done_rounded
-                        : Icons.cloud_off_rounded,
+                ),
+                const Divider(height: 1),
+                ValueListenableBuilder<String>(
+                  valueListenable: TelemetryService.instance.status,
+                  builder: (context, status, _) => ListTile(
+                    key: const ValueKey('settings_firebase_status'),
+                    leading: const Icon(Icons.info_outline),
+                    title: const Text('Optional diagnostics status'),
+                    subtitle: Text(status),
                   ),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 18),
+          ListTile(leading: const Icon(Icons.backup_outlined), title: const Text('Signature backup'),
+            subtitle: const Text('Save or restore your reusable signatures'),
+            onTap: () => Navigator.of(context).push<void>(MaterialPageRoute(
+              builder: (_) => const SignatureBackupScreen()))),
           Text(
             'About',
             style: Theme.of(context).textTheme.titleMedium,
@@ -217,7 +244,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 ListTile(
                   leading: Icon(Icons.picture_as_pdf_rounded),
-                  title: Text('PDFMate'),
+                  title: Text('ScanLumo'),
                   subtitle: Text('Advanced beta • on-device PDF toolkit'),
                 ),
                 Divider(height: 1),

@@ -8,9 +8,9 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:pdf_manipulator/pdf_manipulator.dart';
 import 'package:pdf_manipulator/io.dart';
 import 'package:pdfmate/pdf_service.dart';
+import 'package:pdfmate/pdf_password_dialog.dart';
 import 'package:pdfmate/signature_geometry.dart';
 import 'package:pdf/pdf.dart' as format;
-import 'dart:ui' show Rect;
 
 final class _PickedFile extends PlatformFile {
   _PickedFile(this.path);
@@ -49,6 +49,15 @@ class _PickerService extends PdfService {
   Future<List<PlatformFile>> pickPdfs() async => files;
 }
 
+class _SinglePickerService extends PdfService {
+  _SinglePickerService(Directory docs, Directory temp, this.file)
+      : super(documentsDirectoryProvider: () async => docs,
+              temporaryDirectoryProvider: () async => temp);
+  final PlatformFile? file;
+  @override
+  Future<PlatformFile?> pickPdf() async => file;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory root;
@@ -83,6 +92,56 @@ void main() {
     await file.writeAsBytes(await doc.save(), flush: true);
     return file;
   }
+
+  test('import keeps original name and bytes, with no temporary residue', () async {
+    final original = await createThreePagePdf();
+    final bytes = await original.readAsBytes();
+    final picker = _SinglePickerService(docs, temp, _PickedFile(original.path));
+    final (copy, displayName) = (await picker.pickAndImportPdf())!;
+    expect(displayName, 'source.pdf');
+    expect(copy.path, isNot(original.path));
+    expect(copy.parent.path, docs.path);
+    expect(copy.path, endsWith('.pdf'));
+    expect(await copy.readAsBytes(), bytes);
+    expect(await original.readAsBytes(), bytes);
+    expect(await picker.pageCount(copy), 3);
+    expect(await temp.list().toList(), isEmpty);
+  });
+
+  test('import preserves encrypted PDF without decrypting it', () async {
+    final original = await createThreePagePdf();
+    final protected = await service.protectPdfAdvanced(original,
+      userPassword: 'open-secret', ownerPassword: 'owner-secret');
+    final bytes = await protected.readAsBytes();
+    final picker = _SinglePickerService(docs, temp, _PickedFile(protected.path));
+    final (copy, displayName) = (await picker.pickAndImportPdf())!;
+    expect(displayName, protected.uri.pathSegments.last);
+    expect(await copy.readAsBytes(), bytes);
+    expect(await protected.readAsBytes(), bytes);
+    await expectLater(picker.pageCount(copy), throwsA(
+      predicate<Object>((e) => pdfPasswordFailure(e) != null),
+    ));
+    await expectLater(picker.decryptToTemporary(copy, 'wrong-secret'), throwsA(
+      predicate<Object>((e) => pdfPasswordFailure(e) != null),
+    ));
+    expect(await picker.pageCount(copy, password: 'open-secret'), 3);
+    final decrypted = await picker.decryptToTemporary(copy, 'open-secret');
+    expect(await picker.pageCount(decrypted), 3);
+    await picker.secureDeleteTemporary(decrypted);
+    expect(await temp.list().toList(), isEmpty);
+  });
+
+  test('cancelled or malformed import leaves no new persisted files', () async {
+    final invalid = await File('${docs.path}/invalid.pdf').writeAsString('invalid');
+    final before = (await docs.list().toList()).map((e) => e.path).toSet();
+    final cancel = _SinglePickerService(docs, temp, null);
+    expect(await cancel.pickAndImportPdf(), isNull);
+    final picker = _SinglePickerService(docs, temp, _PickedFile(invalid.path));
+    await expectLater(picker.pickAndImportPdf(), throwsA(anything));
+    expect((await docs.list().toList()).map((e) => e.path).toSet(), before);
+    expect(await temp.list().toList(), isEmpty);
+    expect(await invalid.readAsString(), 'invalid');
+  });
 
   test('pathless cloud picker streams without whole-file allocation', () async {
     final picker = _PickerService(docs, temp, [_CloudFile()]);
@@ -181,6 +240,7 @@ void main() {
     expect(await result.file.exists(), isTrue);
     expect(await service.pageCount(result.file), 3);
 
+    await service.secureDeleteTemporary(result.file);
     final leftovers = await temp
         .list()
         .where((e) => e.path.contains('pdfmate_secure_tmp_'))
@@ -448,6 +508,20 @@ void main() {
     } finally { await sink.close(); await editor.dispose(); await engine.dispose(); }
     final box = await service.pageVisibleBox(changed, 0);
     expect([box.x, box.y, box.width, box.height], [50, 70, 400, 500]);
+  });
+
+  test('reserved scan destination publishes atomically and cannot overwrite completion', () async {
+    final page = File('${temp.path}/reserved.png');
+    await page.writeAsBytes(img.encodePng(img.Image(width: 24, height: 48)));
+    final destination = File('${docs.path}/Scan_session.pdf');
+    final output = await service.createScannedPdfFromFiles([page.path], destination: destination);
+    expect(output.path, destination.path);
+    expect(await service.pageCount(output), 1);
+    expect(await File('${destination.path}.pending').exists(), isFalse);
+    final bytes = await output.readAsBytes();
+    await expectLater(service.createScannedPdfFromFiles([page.path], destination: destination), throwsStateError);
+    expect(await output.readAsBytes(), bytes);
+    expect(await temp.list().where((f) => f.path != page.path).toList(), isEmpty);
   });
 
   test('scanner page files are retained until library registration', () async {
