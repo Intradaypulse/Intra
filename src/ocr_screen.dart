@@ -177,7 +177,6 @@ class _OcrScreenState extends State<OcrScreen> {
         _heavyUnlocked = true;
         await TelemetryService.instance.logEvent(
           'rewarded_ocr_unlocked',
-          parameters: {'pages': _pageCount},
         );
         return true;
       case RewardedAdOutcome.dismissed:
@@ -218,7 +217,6 @@ class _OcrScreenState extends State<OcrScreen> {
           _heavyUnlocked = true;
           await TelemetryService.instance.logEvent(
             'rewarded_ocr_grace_unlock',
-            parameters: {'pages': _pageCount},
           );
           return true;
         }

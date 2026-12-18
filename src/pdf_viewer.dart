@@ -9,6 +9,7 @@ import 'package:pdfx/pdfx.dart';
 
 import 'lru_future_cache.dart';
 import 'pdf_service.dart';
+import 'pdf_password_dialog.dart' show askPdfPassword, pdfPasswordFailure;
 import 'ocr_page_preview_screen.dart';
 
 class PdfViewerScreen extends StatefulWidget {
@@ -53,38 +54,9 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _prepare());
   }
 
-  Future<String?> _askPassword({bool wrong = false}) async {
-    final controller = TextEditingController();
-    final value = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: Text(wrong ? 'Wrong password' : 'Protected PDF'),
-        content: TextField(
-          controller: controller,
-          obscureText: true,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Password',
-            border: OutlineInputBorder(),
-          ),
-          onSubmitted: (value) => Navigator.pop(context, value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('Open'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    return value;
-  }
+  Future<String?> _askPassword({bool wrong = false}) => askPdfPassword(
+    context, title: wrong ? 'Wrong password' : 'Protected PDF',
+  );
 
   Future<void> _prepare() async {
     if (!mounted || _preparing) return;
@@ -118,7 +90,8 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
           doc = await pdf.open(FileSource(source));
           _pages = doc.pageCount;
           break;
-        } on PdfPasswordRequired {
+        } catch (error) {
+          if (pdfPasswordFailure(error) == null) rethrow;
           if (!mounted) return;
           var wrong = false;
           while (true) {
@@ -137,7 +110,8 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
               _temporaryDecrypted = decrypted;
               source = decrypted;
               break;
-            } on PdfWrongPassword {
+            } catch (error) {
+              if (pdfPasswordFailure(error) == null) rethrow;
               wrong = true;
               continue;
             }
@@ -160,11 +134,11 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
         _controller = controller;
         _busy = false;
       });
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = 'Could not open PDF: $e';
+          _error = 'Could not open PDF. Check the file and try again.';
         });
       }
     } finally {

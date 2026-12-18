@@ -18,6 +18,7 @@ import 'package:pdf_manipulator/io.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'pdf_rules.dart';
+import 'pdf_password_dialog.dart' show pdfPasswordFailure;
 import 'ocr_layout.dart';
 import 'ocr_languages.dart';
 import 'scan_temp_session.dart';
@@ -280,8 +281,37 @@ class PdfService {
       throw FileSystemException('Source PDF does not exist.', sourcePath);
     }
     final output = await _newFile(prefix);
-    await source.copy(output.path);
-    return await _commitOutput(output);
+    try {
+      await source.copy(output.path);
+      return await _commitOutput(output);
+    } catch (_) {
+      _pendingOutputs.remove(output.path);
+      await ScanTempSession().deletePath(output.path);
+      rethrow;
+    }
+  }
+
+  /// Copies the selected file into private app storage without altering its
+  /// bytes, including encrypted documents. The viewer requests passwords later.
+  Future<(File, String)?> pickAndImportPdf() async {
+    final source = await pickPdfFile();
+    if (source == null) return null;
+    try {
+      final name = displayName(source);
+      try {
+        if (await pageCount(source) < 1) {
+          throw const FormatException('The PDF contains no pages.');
+        }
+      } catch (error) {
+        // Native engines can return a generic PdfEngineError for encryption.
+        // Only recognized authentication errors permit a byte-for-byte import.
+        if (pdfPasswordFailure(error) == null) rethrow;
+      }
+      final output = await importPdfFile(source.path, prefix: 'Imported');
+      return (output, name);
+    } finally {
+      await secureDeleteTemporary(source);
+    }
   }
 
   Future<String?> exportPdf(File source, String fileName) async {

@@ -25,10 +25,12 @@ class ManualCropScreen extends StatefulWidget {
     super.key,
     required this.imagePath,
     this.initialCorners,
+    this.detectCorners,
   });
 
   final String imagePath;
   final DocumentCorners? initialCorners;
+  final Future<DocumentCorners?> Function(String imagePath)? detectCorners;
 
   @override
   State<ManualCropScreen> createState() => _ManualCropScreenState();
@@ -49,8 +51,12 @@ class _ManualCropScreenState extends State<ManualCropScreen> {
   Size? _imageSize;
   bool _busy = true;
   String? _error;
+  bool _usedFallback = false;
   int? _activeCorner;
   ScanFilter _filter = ScanFilter.enhance;
+
+  bool get _canAdjust =>
+      !_busy && _error == null && _imageSize != null && _corners != null;
 
   @override
   void initState() {
@@ -62,23 +68,42 @@ class _ManualCropScreenState extends State<ManualCropScreen> {
     setState(() {
       _busy = true;
       _error = null;
+      // Never retain actionable geometry from a failed preparation.
+      _imageSize = null;
+      _corners = null;
+      _activeCorner = null;
+      _usedFallback = false;
     });
     try {
       final size = await _decodeSize(widget.imagePath);
       if (size == null) throw StateError('The photo could not be opened.');
-      final detected =
-          (redetect ? null : widget.initialCorners) ??
-          await _detector.detect(
-            ScanInput.file(widget.imagePath),
-            sensitivity: DetectionSensitivity.strict,
-          );
+      var detected = redetect ? null : widget.initialCorners;
+      if (detected == null) {
+        try {
+          detected = await (widget.detectCorners?.call(widget.imagePath) ??
+              _detector.detect(
+                ScanInput.file(widget.imagePath),
+                sensitivity: DetectionSensitivity.strict,
+              ));
+        } catch (_) {
+          // A live source with failed auto-detection remains manually usable.
+          // Recheck it because the source can also disappear during detection.
+          if (await _decodeSize(widget.imagePath) == null) {
+            throw StateError('The photo could not be opened.');
+          }
+        }
+      }
       if (!mounted) return;
+      final valid = detected != null && validCropCorners(detected);
       setState(() {
         _imageSize = size;
-        _corners = detected != null && validCropCorners(detected) ? detected : _fallback;
+        _corners = valid ? detected : _fallback;
+        _usedFallback = !valid;
       });
-    } catch (e) {
-      if (mounted) setState(() => _error = 'Could not prepare photo: $e');
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Could not prepare photo: try opening it again.');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -114,7 +139,7 @@ class _ManualCropScreenState extends State<ManualCropScreen> {
 
   Future<void> _confirm() async {
     final corners = _corners;
-    if (_busy || corners == null) return;
+    if (!_canAdjust || corners == null) return;
     if (!validCropCorners(corners)) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Keep corners in order and select a non-empty document area.')));
@@ -182,7 +207,7 @@ class _ManualCropScreenState extends State<ManualCropScreen> {
         title: const Text('Adjust document'),
         actions: [
           TextButton(
-            onPressed: _busy || _corners == null ? null : _confirm,
+            onPressed: _canAdjust ? _confirm : null,
             child: const Text('Use'),
           ),
         ],
@@ -229,13 +254,16 @@ class _ManualCropScreenState extends State<ManualCropScreen> {
                       ),
               ),
             ),
-            if (!_busy)
+            if (_canAdjust)
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
                 child: Column(
                   children: [
-                    const Text(
-                      'Drag the 4 handles if auto-detection is not exact.',
+                    Text(
+                      _usedFallback
+                          ? 'No document outline found. Adjust the handles or use the full photo.'
+                          : 'Drag the 4 handles if auto-detection is not exact.',
+                      textAlign: TextAlign.center,
                     ),
                     Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                       TextButton(onPressed: () => _prepare(redetect: true), child: const Text('Detect again')),

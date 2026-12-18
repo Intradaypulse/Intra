@@ -117,6 +117,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 8),
           Card(
             child: SwitchListTile(
+              key: const ValueKey('settings_auto_save'),
               secondary: const Icon(Icons.download_done_rounded),
               value: _autoSaveDownloads,
               onChanged: _saving ? null : (value) => _save(
@@ -187,21 +188,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 const Divider(height: 1),
-                ListTile(
-                  key: const ValueKey('settings_firebase_status'),
-                  leading: const Icon(Icons.monitor_heart_outlined),
-                  title: const Text('Firebase services'),
-                  subtitle: Text(
-                    TelemetryService.instance.enabled
-                        ? 'Analytics, Crashlytics and Remote Config are active.'
-                        : TelemetryService.instance.configurationPresent
-                            ? 'Firebase is configured but did not initialize in this session.'
-                            : 'Not configured. Production release requires Firebase project values.',
+                ValueListenableBuilder<bool?>(
+                  valueListenable: TelemetryService.instance.consent,
+                  builder: (context, allowed, _) => SwitchListTile(
+                    key: const ValueKey('settings_optional_diagnostics'),
+                    secondary: const Icon(Icons.monitor_heart_outlined),
+                    value: allowed == true,
+                    title: const Text('Share optional diagnostics'),
+                    subtitle: const Text(
+                      'Off unless you choose to share usage events and crash information. '
+                      'This does not change your ad consent. Restart when changing this option.',
+                    ),
+                    onChanged: _saving || allowed == null ? null : (value) => _save(
+                      () async {
+                        try {
+                          await TelemetryService.instance.setDiagnosticsConsent(value);
+                        } finally {
+                          // A revoked consent uses local configuration immediately.
+                          AdsService.instance.configureInterstitialFrequency(
+                            TelemetryService.instance.interstitialEvery,
+                          );
+                          AdsService.instance.configureAppOpenEnabled(
+                            TelemetryService.instance.appOpenEnabled,
+                          );
+                        }
+                      }, () {},
+                    ),
                   ),
-                  trailing: Icon(
-                    TelemetryService.instance.enabled
-                        ? Icons.cloud_done_rounded
-                        : Icons.cloud_off_rounded,
+                ),
+                const Divider(height: 1),
+                ValueListenableBuilder<String>(
+                  valueListenable: TelemetryService.instance.status,
+                  builder: (context, status, _) => ListTile(
+                    key: const ValueKey('settings_firebase_status'),
+                    leading: const Icon(Icons.info_outline),
+                    title: const Text('Optional diagnostics status'),
+                    subtitle: Text(status),
                   ),
                 ),
               ],
