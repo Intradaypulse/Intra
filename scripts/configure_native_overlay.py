@@ -3,7 +3,10 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from configure_android_privacy import configure_android_privacy
+
 root = Path('buildapp')
+configure_android_privacy(root, Path('android_native'))
 # Pin the font compiler; build original Unicode identity fonts before pub get.
 try:
     import fontTools
