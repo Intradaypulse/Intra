@@ -39,7 +39,7 @@ Production workflow and readiness checks use these as fallbacks; matching reposi
 ### Supplied Firebase project
 `config/google-services.json` is the owner-provided Android client configuration for project `scanlumo`, registered for `com.pdfmateapp.pdfmate`. It contains client SDK identifiers, not a service-account private key. Release/preflight environment values use these supplied values as fallbacks, with repository Secrets or Variables taking precedence. The release workflow generates the matching native configuration and passes the same values to Dart.
 
-Analytics, Crashlytics and Remote Config code are present, but receiving live events is not verified by configuration alone. Beta artifacts continue their existing test-ad/no-live-Firebase setup. Production activation still requires established signing and public operator/privacy configuration. No Firebase Admin SDK credential or remote admin-panel publishing access has been granted.
+Analytics, Crashlytics and Remote Config code are present and disabled by default. Only a user who explicitly opts in via Settings and restarts may initialize optional Firebase services. Receiving live events and honoring consent/revocation must be verified on a configured release build. Beta artifacts continue their existing test-ad/no-live-Firebase setup. Production activation still requires established signing and public operator/privacy configuration. No Firebase Admin SDK credential or remote admin-panel publishing access has been granted.
 
 ## Public repository variables
 Set these under **Settings → Secrets and variables → Actions → Variables**:
@@ -65,7 +65,7 @@ Do not paste keystore passwords or private key material into source code, issues
 Before production launch, publish the exact `app-ads.txt` line supplied by the AdMob account on the developer website listed in Google Play. Do not publish a sample publisher ID.
 
 ## Runtime behavior
-Debug/beta builds use Google's test ad units when production IDs are absent. Signed production builds fail fast if any required AdMob, Firebase, or signing secret is missing, so a release cannot silently ship with test monetization or disabled telemetry.
+Debug/beta builds use Google's test ad units when production IDs are absent. Signed production builds fail fast if any required AdMob, Firebase, or signing secret is missing, so a release cannot silently ship with test monetization or absent Firebase configuration. This does not enable optional telemetry without explicit consent.
 
 ## Device and upgrade validation
 Keep the established signing keys. Export signature backups and shared PDF copies before testing an installation change. Verify an upgrade from the previously distributed release using the intended distribution channel; fresh installs and reinstalling the same APK do not prove cross-version data preservation. Physical OEM QA and a real mixed-language document corpus remain separate release gates in DEVICE_QA.md.
