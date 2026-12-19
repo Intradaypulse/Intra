@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image/image.dart' as img;
 import 'package:pdfmate/ocr_page_preview_screen.dart';
+import 'package:pdfmate/ocr_languages.dart';
 import 'package:pdfmate/pdf_service.dart';
 
 class _MixedPreviewService extends PdfService {
@@ -65,6 +66,49 @@ class _MixedPreviewService extends PdfService {
       ],
     ),
   );
+}
+
+class _AutoModelPreviewService extends PdfService {
+  static const mixedText = 'English instructions नमस्ते संस्कृतम्';
+  static const latinNoise = 'English instructions repeated throughout this page (ar) (aH) (4fP)';
+
+  RecognizedText _page(String text) {
+    const box = Rect.fromLTWH(10, 20, 180, 24);
+    return RecognizedText(text: text, blocks: [
+      TextBlock(
+        text: text, boundingBox: box, recognizedLanguages: [],
+        cornerPoints: [], lines: [
+          TextLine(
+            text: text, elements: [], boundingBox: box,
+            recognizedLanguages: [], cornerPoints: [], confidence: .9, angle: 0,
+          ),
+        ],
+      ),
+    ]);
+  }
+
+  @override
+  Future<OcrPagePreview> recognizePage(
+    File source,
+    int pageIndex, {
+    TextRecognitionScript? script,
+    String? password,
+    PdfOperationControl? control,
+  }) async {
+    final output = OcrPageModelSelection();
+    for (final model in script == null
+        ? [TextRecognitionScript.latin, TextRecognitionScript.devanagiri]
+        : [script]) {
+      output.consider(model, _page(
+        model == TextRecognitionScript.devanagiri ? mixedText : latinNoise,
+      ));
+    }
+    final result = output.result;
+    return OcrPagePreview(
+      bytes: Uint8List.fromList(img.encodePng(img.Image(width: 200, height: 200))),
+      width: 200, height: 200, text: result.text, script: result.script,
+    );
+  }
 }
 
 void main() {
@@ -129,4 +173,43 @@ void main() {
       }
     },
   );
+
+  testWidgets('Auto page copy preserves both scripts and review stays off the image', (tester) async {
+    final semantics = tester.ensureSemantics();
+    addTearDown(semantics.dispose);
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await tester.pumpWidget(MaterialApp(
+      home: OcrPagePreviewScreen(
+        service: _AutoModelPreviewService(), source: File('/tmp/page.pdf'),
+        pageCount: 1,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Devanagari + Latin model'), findsOneWidget);
+    expect(find.text(_AutoModelPreviewService.mixedText), findsNothing);
+    expect(find.bySemanticsLabel(_AutoModelPreviewService.mixedText), findsOneWidget);
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
+    await tester.tap(find.text('Copy page'));
+    await tester.pumpAndSettle();
+    expect(copied, _AutoModelPreviewService.mixedText);
+    await tester.tap(find.byTooltip('Review recognized text'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SelectableText>(find.byType(SelectableText)).data,
+      _AutoModelPreviewService.mixedText);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
+    expect(find.text(_AutoModelPreviewService.mixedText), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

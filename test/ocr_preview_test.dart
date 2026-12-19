@@ -106,7 +106,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Hello preview'), findsOneWidget);
+      expect(find.text('Hello preview'), findsNothing);
       await tester.longPress(find.bySemanticsLabel('Hello preview'));
       await tester.pumpAndSettle();
       expect(copied, isNull);

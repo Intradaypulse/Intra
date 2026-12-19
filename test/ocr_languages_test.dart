@@ -24,4 +24,38 @@ void main() {
     expect(ocrScriptScore(sample('こんにちは'), TextRecognitionScript.chinese), 0);
     expect(ocrScriptScore(sample('안녕하세요'), TextRecognitionScript.korean), greaterThan(0));
   });
+
+  test('long Latin noise does not win over a strong mixed-script page', () {
+    final latin = sample('English instructions repeated throughout this page (ar) (aH) (4fP)');
+    final mixed = sample('English instructions नमस्ते संस्कृतम्');
+    expect(ocrScriptScore(latin, TextRecognitionScript.latin),
+      greaterThan(ocrScriptScore(mixed, TextRecognitionScript.devanagiri)));
+    final selected = OcrPageModelSelection()
+      ..consider(TextRecognitionScript.latin, latin)
+      ..consider(TextRecognitionScript.devanagiri, mixed);
+    expect(selected.result.script, TextRecognitionScript.devanagiri);
+    expect(selected.result.text, same(mixed));
+  });
+
+  test('a short false-positive Devanagari word does not replace clean English', () {
+    final clean = sample('English instructions and complete readable paragraphs');
+    final selected = OcrPageModelSelection()
+      ..consider(TextRecognitionScript.latin, clean)
+      ..consider(TextRecognitionScript.devanagiri, sample('English अंश १२३'));
+    expect(selected.result.script, TextRecognitionScript.latin);
+    expect(selected.result.text, same(clean));
+  });
+
+  test('real CJK winner and explicit single model keep their prior behavior', () {
+    final cjk = sample('こんにちはこんにちはこんにちはこんにちはこんにちは');
+    final selected = OcrPageModelSelection()
+      ..consider(TextRecognitionScript.latin, sample('English'))
+      ..consider(TextRecognitionScript.devanagiri, sample('नमस्ते संस्कृतम्'))
+      ..consider(TextRecognitionScript.japanese, cjk);
+    expect(selected.result.script, TextRecognitionScript.japanese);
+    expect(selected.result.text, same(cjk));
+    final manual = OcrPageModelSelection()
+      ..consider(TextRecognitionScript.latin, sample('(ar)'));
+    expect(manual.result.script, TextRecognitionScript.latin);
+  });
 }
