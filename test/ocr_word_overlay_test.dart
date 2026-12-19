@@ -176,7 +176,6 @@ void main() {
 
   testWidgets('Auto page copy preserves both scripts and review stays off the image', (tester) async {
     final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     String? copied;
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -185,31 +184,35 @@ void main() {
       }
       return null;
     });
-    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
-    await tester.pumpWidget(MaterialApp(
-      home: OcrPagePreviewScreen(
-        service: _AutoModelPreviewService(), source: File('/tmp/page.pdf'),
-        pageCount: 1,
-      ),
-    ));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Devanagari + Latin model'), findsOneWidget);
-    expect(find.text(_AutoModelPreviewService.mixedText), findsNothing);
-    expect(find.bySemanticsLabel(_AutoModelPreviewService.mixedText), findsOneWidget);
-    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
-    await tester.tap(find.text('Copy page'));
-    await tester.pumpAndSettle();
-    expect(copied, _AutoModelPreviewService.mixedText);
-    await tester.tap(find.byTooltip('Review recognized text'));
-    await tester.pumpAndSettle();
-    expect(tester.widget<SelectableText>(find.byType(SelectableText)).data,
-      _AutoModelPreviewService.mixedText);
-    await tester.tap(find.text('Close'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(Switch));
-    await tester.pumpAndSettle();
-    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
-    expect(find.text(_AutoModelPreviewService.mixedText), findsNothing);
-    expect(tester.takeException(), isNull);
+    try {
+      await tester.pumpWidget(MaterialApp(
+        home: OcrPagePreviewScreen(
+          service: _AutoModelPreviewService(), source: File('/tmp/page.pdf'),
+          pageCount: 1,
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Devanagari + Latin model'), findsOneWidget);
+      expect(find.text(_AutoModelPreviewService.mixedText), findsNothing);
+      expect(find.bySemanticsLabel(_AutoModelPreviewService.mixedText), findsOneWidget);
+      expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
+      await tester.tap(find.text('Copy page'));
+      await tester.pumpAndSettle();
+      expect(copied, _AutoModelPreviewService.mixedText);
+      await tester.tap(find.byTooltip('Review recognized text'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<SelectableText>(find.byType(SelectableText)).data,
+        _AutoModelPreviewService.mixedText);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
+      expect(find.text(_AutoModelPreviewService.mixedText), findsNothing);
+      expect(tester.takeException(), isNull);
+    } finally {
+      semantics.dispose();
+      messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+    }
   });
 }
