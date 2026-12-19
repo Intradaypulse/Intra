@@ -1,8 +1,58 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdfmate/live_scanner_screen.dart';
 
 void main() {
+  test('retirement stops analysis and waits for preview unbind before release', () async {
+    final events = <String>[];
+    final previewUnbound = Completer<void>();
+    final pauseStarted = Completer<void>();
+    final retiring = retireScannerCamera(
+      stopAnalysis: () async => events.add('stop analysis'),
+      pauseAndroidPreview: () async {
+        events.add('pause preview');
+        pauseStarted.complete();
+        await previewUnbound.future;
+      },
+      disposeCamera: () async => events.add('release camera'),
+      previewDrain: Duration.zero,
+    );
+    await pauseStarted.future;
+    expect(events, ['stop analysis', 'pause preview']);
+    previewUnbound.complete();
+    await retiring;
+    expect(events, ['stop analysis', 'pause preview', 'release camera']);
+  });
+
+  test('retirement always releases after failed or stuck preview pause', () async {
+    for (final fail in [true, false]) {
+      final events = <String>[];
+      await retireScannerCamera(
+        stopAnalysis: () async => events.add('stop analysis'),
+        pauseAndroidPreview: () async {
+          events.add('pause preview');
+          if (fail) throw StateError('preview gone');
+          await Completer<void>().future;
+        },
+        disposeCamera: () async => events.add('release camera'),
+        pauseTimeout: Duration.zero,
+        previewDrain: Duration.zero,
+      );
+      expect(events, ['stop analysis', 'pause preview', 'release camera']);
+    }
+  });
+
+  test('retirement without an Android preview still stops analysis and releases', () async {
+    final events = <String>[];
+    await retireScannerCamera(
+      stopAnalysis: () async => events.add('stop analysis'),
+      disposeCamera: () async => events.add('release camera'),
+    );
+    expect(events, ['stop analysis', 'release camera']);
+  });
+
   test('camera permission codes are actionable without raw plugin errors', () {
     for (final code in ['CameraAccessDenied', 'CameraAccessDeniedWithoutPrompt',
       'CameraAccessRestricted', 'permission_denied']) {

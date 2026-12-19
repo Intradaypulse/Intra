@@ -64,4 +64,36 @@ void main() {
     await tester.pump();
     expect(finished, isTrue);
   });
+
+  for (final size in [const Size(320, 400), const Size(640, 320)]) {
+    testWidgets('first run remains scrollable and finishable at $size with 200% text', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      var finished = false;
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(builder: (context) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: const TextScaler.linear(2),
+          ),
+          child: OnboardingScreen(onFinished: () async => finished = true),
+        )),
+      ));
+
+      for (var index = 0; index < 3; index++) {
+        final scroller = find.byKey(ValueKey('onboarding-content-$index'));
+        expect(scroller, findsOneWidget);
+        await tester.drag(scroller, const Offset(0, -115));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final label = index == 2 ? 'Start using ScanLumo' : 'Continue';
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      expect(finished, isTrue);
+    });
+  }
 }
