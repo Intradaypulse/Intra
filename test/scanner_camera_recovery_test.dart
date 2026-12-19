@@ -43,6 +43,39 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('auto capture stays accessible on a narrow large-text screen', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 360));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    bool automatic = true;
+    await tester.pumpWidget(MaterialApp(home: MediaQuery(
+      data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+      child: Scaffold(backgroundColor: Colors.black, body: StatefulBuilder(
+        builder: (context, setState) => ScannerAutoCaptureToggle(
+          photoMode: false,
+          value: automatic,
+          onChanged: (value) => setState(() => automatic = value),
+        ),
+      )),
+    )));
+    expect(find.text('Auto'), findsOneWidget);
+    expect(find.text('Capture when steady'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byType(Switch));
+    await tester.pump();
+    expect(automatic, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('original photo mode offers no automatic document capture control', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ScannerAutoCaptureToggle(
+      photoMode: true,
+      value: false,
+      onChanged: (_) => fail('Photo mode cannot change auto capture'),
+    ))));
+    expect(find.byType(Switch), findsNothing);
+    expect(find.text('Auto'), findsNothing);
+  });
+
   testWidgets('ordinary camera errors never ask for unrelated settings', (tester) async {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: ScannerCameraStatus(
       message: scannerCameraFailure('camera_failed').message,
