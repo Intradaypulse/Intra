@@ -186,6 +186,28 @@ void main() {
     timeout: const Timeout(Duration(minutes: 3)),
   );
 
+  testWidgets('original photo mode starts and resumes with no document analysis stream', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: LiveScannerScreen(photoMode: true),
+    ));
+    try {
+      await _waitFor(tester, find.byType(CameraPreview));
+      final preview = find.byType(CameraPreview);
+      expect(find.text('Capture original photo'), findsOneWidget);
+      expect(find.byTooltip('Capture photo'), findsOneWidget);
+      expect(find.byType(Switch), findsNothing);
+      expect(tester.widget<CameraPreview>(preview).controller.value.isStreamingImages, isFalse);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(seconds: 2));
+      await _waitFor(tester, preview);
+      expect(tester.widget<CameraPreview>(preview).controller.value.isStreamingImages, isFalse);
+    } finally {
+      await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+      await tester.pump(const Duration(seconds: 1));
+    }
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
   testWidgets('image PDFs preserve tall and wide aspect ratios and clean up failed jobs', (tester) async {
     final root = await Directory.systemTemp.createTemp('pdfmate_image_ratio_');
     final temp = await Directory('${root.path}/temp').create();
