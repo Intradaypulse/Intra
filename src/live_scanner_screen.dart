@@ -10,7 +10,6 @@ import 'manual_crop_screen.dart';
 import 'scan_temp_session.dart';
 import 'scan_draft_store.dart';
 import 'scan_capture_gate.dart';
-import 'crop_geometry.dart';
 
 class LiveScannerScreen extends StatefulWidget {
   const LiveScannerScreen({super.key, this.photoMode = false});
@@ -64,6 +63,8 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
   bool _cameraPermissionRecovery = false;
   double? _detectAspect;
 
+  String get _idleHint => widget.photoMode ? 'Frame the photo, then tap capture' : 'Point at a document';
+
   @override
   void initState() {
     super.initState();
@@ -75,7 +76,7 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
   Future<void> _start() => _queueCamera(_startCamera);
 
   Future<void> _startCamera() async {
-    if (_disposed || !_foreground || !mounted) return;
+    if (_disposed || _leaving || !_foreground || !mounted) return;
     if (_controller != null || _starting) return;
     setState(() {
       _starting = true;
@@ -112,13 +113,14 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
         return;
       }
 
-      await _resumeStream(controller);
+      // Original-photo capture needs a camera preview, not document analysis.
+      if (!widget.photoMode) await _resumeStream(controller);
       if (!mounted) return;
       setState(() {
         _ready = true;
         _torch = false;
         _error = null;
-        _hint = 'Point at a document';
+        _hint = _idleHint;
       });
     } on CameraException catch (e) {
       await _teardownCamera();
@@ -201,7 +203,7 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
   }
 
   void _onDetection(DetectionEvent event) {
-    if (!mounted || _capturing || _confirmingExit || !_foreground) return;
+    if (!mounted || _disposed || _leaving || !_ready || _capturing || _confirmingExit || !_foreground || widget.photoMode) return;
 
     final shouldCapture = _analyzer.add(event, _captureClock.elapsed);
     _captureStatus = _analyzer.status;
@@ -224,7 +226,10 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
       case DetectionSkipped():
         if (mounted) setState(() {});
       case DetectionError():
-        setState(() => _error = 'Document detection failed. Adjust the page or capture manually.');
+        setState(() {
+          _corners = null;
+          _error = 'Document detection failed. Adjust the page or capture manually.';
+        });
     }
 
     if (shouldCapture && _autoCapture && !_capturing) {
@@ -250,7 +255,7 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
         : controller.description.sensorOrientation;
 
     await controller.startImageStream((image) {
-      if (!mounted || frames.isClosed || _capturing) return;
+      if (!mounted || _disposed || _leaving || frames.isClosed || _capturing) return;
 
       if (_detectAspect == null) {
         final upright = rotation == 90 || rotation == 270;
@@ -299,6 +304,8 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
     final controller = _controller;
     if (!_foreground ||
         _disposed ||
+        _leaving ||
+        !_ready ||
         _capturing ||
         _confirmingExit ||
         controller == null ||
@@ -310,6 +317,7 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
     if (mounted) {
       setState(() {
         _corners = null;
+        _error = null;
         _hint = 'Capturing…';
       });
     }
@@ -329,17 +337,13 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
         return;
       }
 
-      final detected = await _detector.detect(
-        ScanInput.file(capturedPath),
-        sensitivity: DetectionSensitivity.strict,
-      );
-
-      if (!mounted) return;
+      // The crop screen owns still-image detection and manual fallback.
+      // A failed detector must never discard an otherwise usable photo.
+      if (!mounted || _disposed || _leaving) return;
       final result = await Navigator.of(context).push<ManualCropResult>(
         MaterialPageRoute(
           builder: (_) => ManualCropScreen(
             imagePath: capturedPath,
-            initialCorners: detected != null && validCropCorners(detected) ? detected : null,
           ),
         ),
       );
@@ -354,7 +358,7 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _error = 'Could not capture the page. Try again.');
+      _showActionFailure('Could not capture the page. Try again.');
     } finally {
       if (capturedPhotoPath != null) {
         await _tempSession.deletePath(capturedPhotoPath);
@@ -363,7 +367,9 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
       _capturing = false;
       final current = _controller;
       if (mounted &&
+          !widget.photoMode &&
           !_disposed &&
+          !_leaving &&
           _foreground &&
           current != null &&
           current.value.isInitialized &&
@@ -371,6 +377,7 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
         try {
           await _queueCamera(() async {
             if (!_disposed &&
+                !_leaving &&
                 _foreground &&
                 identical(current, _controller) &&
                 !current.value.isStreamingImages) {
@@ -384,10 +391,19 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
       if (mounted) {
         setState(() {
           _captureStatus = AutoCaptureStatus.searching;
-          _hint = 'Point at a document';
+          if (_ready) _hint = _idleHint;
         });
       }
     }
+  }
+
+  void _showActionFailure(String message) {
+    if (!mounted || _disposed || _leaving) return;
+    // A live detector may update its status immediately; keep action errors
+    // visible long enough to read via the Scaffold instead.
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _toggleTorch() async {
@@ -398,7 +414,7 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
       await controller.setFlashMode(next ? FlashMode.torch : FlashMode.off);
       if (mounted) setState(() => _torch = next);
     } catch (_) {
-      if (mounted) setState(() => _error = 'Torch is not available on this camera.');
+      _showActionFailure('Torch is not available on this camera.');
     }
   }
 
@@ -453,7 +469,7 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
       if (!mounted) return;
       setState(() { _pages.clear(); _pages.addAll(pages); });
     } catch (_) {
-      if (mounted) setState(() => _error = 'Could not update scan pages. Try again.');
+      _showActionFailure('Could not update scan pages. Try again.');
     } finally {
       if (mounted) setState(() => _capturing = false);
     }
@@ -462,6 +478,11 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
   Future<void> _teardown() => _queueCamera(_teardownCamera);
 
   Future<void> _teardownCamera() async {
+    // A paused/restarted camera cannot inherit an overlay or stable hold.
+    _analyzer.reset();
+    _corners = null;
+    _captureStatus = AutoCaptureStatus.searching;
+    _detectAspect = null;
     final controller = _controller;
     try {
       await _pauseStream();
@@ -516,31 +537,25 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
             onPressed: _ready ? _toggleTorch : null,
             icon: Icon(_torch ? Icons.flash_on : Icons.flash_off),
           ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('Auto'),
-              Switch(
-                value: _autoCapture,
-                onChanged: _capturing
-                    ? null
-                    : (value) {
-                        setState(() {
-                          _autoCapture = value;
-                          _analyzer.reset();
-                          _captureStatus = AutoCaptureStatus.searching;
-                        });
-                      },
-              ),
-            ],
-          ),
           TextButton(
             onPressed: (_pages.isEmpty || _capturing) ? null : _finish,
             child: const Text('Done'),
           ),
         ],
       ),
-      body: !_ready || controller == null || !controller.value.isInitialized
+      body: Column(children: [
+        ScannerAutoCaptureToggle(
+          photoMode: widget.photoMode,
+          value: _autoCapture,
+          onChanged: _capturing || _leaving
+              ? null
+              : (value) => setState(() {
+                    _autoCapture = value;
+                    _analyzer.reset();
+                    _captureStatus = AutoCaptureStatus.searching;
+                  }),
+        ),
+        Expanded(child: !_ready || controller == null || !controller.value.isInitialized
           ? ScannerCameraStatus(
               message: _error ?? _hint,
               waiting: _error == null,
@@ -676,6 +691,8 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
                   ),
               ],
             ),
+        ),
+      ]),
     ));
   }
 }
@@ -691,6 +708,37 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
     return (message: 'Camera permission is required to scan. Allow it in device settings, or try again.', offerSettings: true);
   }
   return (message: 'Could not start the camera. Try again.', offerSettings: false);
+}
+
+/// Separated from the app bar so narrow screens keep the title and Done action.
+class ScannerAutoCaptureToggle extends StatelessWidget {
+  const ScannerAutoCaptureToggle({
+    super.key,
+    required this.photoMode,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final bool photoMode;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    if (photoMode) return const SizedBox.shrink();
+    return SwitchListTile(
+      value: value,
+      onChanged: onChanged,
+      dense: true,
+      title: const Text('Auto', style: TextStyle(color: Colors.white)),
+      subtitle: const Text('Capture when steady',
+          style: TextStyle(color: Colors.white70)),
+      activeThumbColor: Colors.white,
+      activeTrackColor: Colors.green.shade700,
+      inactiveThumbColor: Colors.white70,
+      inactiveTrackColor: Colors.grey.shade700,
+    );
+  }
 }
 
 /// The camera status/recovery view can be tested without a real camera plugin.
@@ -800,11 +848,11 @@ class _StatusChip extends StatelessWidget {
           color: color,
           borderRadius: BorderRadius.circular(24),
         ),
-        child: Text(
+        child: Semantics(liveRegion: true, child: Text(
           message,
           textAlign: TextAlign.center,
           style: const TextStyle(color: Colors.white),
-        ),
+        )),
       ),
     );
   }

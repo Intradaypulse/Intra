@@ -1,3 +1,4 @@
+import 'pdf_user_error.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -275,7 +276,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
       failed = true;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Search failed: $e')),
+          SnackBar(content: Text(friendlyPdfError(e, 'Could not search the PDF. Try again.'))),
         );
       }
     } finally {
@@ -525,7 +526,7 @@ class _PdfViewerScreenState extends State<PdfViewerScreen> {
                                   if (mounted) {
                                     setState(() {
                                       _busy = false;
-                                      _error = 'Could not render PDF: $error';
+                                      _error = friendlyPdfError(error, 'Could not display this PDF. Check the file and retry.');
                                     });
                                   }
                                 },

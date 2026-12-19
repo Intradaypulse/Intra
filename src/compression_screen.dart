@@ -1,3 +1,4 @@
+import 'pdf_user_error.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -84,7 +85,7 @@ class _CompressionScreenState extends State<CompressionScreen> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not open PDF: $error')),
+          SnackBar(content: Text(friendlyPdfError(error, 'Could not open the PDF. Check the file and try again.'))),
         );
       }
     } finally {
@@ -129,7 +130,7 @@ class _CompressionScreenState extends State<CompressionScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Compression failed: $e')),
+          SnackBar(content: Text(friendlyPdfError(e, 'Could not compress the PDF. Try another quality level or file.'))),
         );
       }
     } finally {
@@ -289,7 +290,7 @@ class _CompressionScreenState extends State<CompressionScreen> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not save PDF. Please retry: $error')));
+          SnackBar(content: Text(friendlyPdfError(error, 'Could not save the PDF. Check available storage and try again.'))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);

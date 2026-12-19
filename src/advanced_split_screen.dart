@@ -1,3 +1,4 @@
+import 'pdf_user_error.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -80,7 +81,7 @@ class _AdvancedSplitScreenState extends State<AdvancedSplitScreen> {
       if (mounted) {
         setState(() => _status = 'Could not open PDF.');
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Open failed: $e')),
+          SnackBar(content: Text(friendlyPdfError(e, 'Could not open the PDF. Check the file and try again.'))),
         );
       }
     } finally {
@@ -220,7 +221,7 @@ class _AdvancedSplitScreenState extends State<AdvancedSplitScreen> {
       if (mounted) {
         setState(() => _status = 'Split failed.');
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Split failed: $e')),
+          SnackBar(content: Text(friendlyPdfError(e, 'Could not split the PDF. Check your page selection and try again.'))),
         );
       }
     } finally {
@@ -258,6 +259,7 @@ class _AdvancedSplitScreenState extends State<AdvancedSplitScreen> {
               const SizedBox(height: 16),
               DropdownButtonFormField<SplitMode>(
                 initialValue: _mode,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Split mode'),
                 items: const [
                   DropdownMenuItem(value: SplitMode.selected, child: Text('Select page numbers')),
@@ -271,8 +273,9 @@ class _AdvancedSplitScreenState extends State<AdvancedSplitScreen> {
               if (_mode == SplitMode.selected) ...[
                 Text('${_selectedPages.length} pages selected • one output PDF'),
                 if (_pageCount > 0) SizedBox(height: 280, child: GridView.builder(
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 130, mainAxisExtent: 56),
+                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: MediaQuery.textScalerOf(context).scale(130),
+                    mainAxisExtent: MediaQuery.textScalerOf(context).scale(56).clamp(56.0, 160.0).toDouble()),
                   itemCount: _pageCount,
                   itemBuilder: (context, index) => CheckboxListTile(
                     dense: true, contentPadding: EdgeInsets.zero,

@@ -1,3 +1,5 @@
+import 'adaptive_action_pair.dart';
+import 'pdf_user_error.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -114,7 +116,7 @@ class _OcrScreenState extends State<OcrScreen> {
         if (mounted) {
           ScaffoldMessenger.of(
             context,
-          ).showSnackBar(SnackBar(content: Text('Could not open PDF: $e')));
+          ).showSnackBar(SnackBar(content: Text(friendlyPdfError(e, 'Could not open the PDF. Check the file and try again.'))));
         }
       } finally {
         if (_source?.path != file.path || !mounted) {
@@ -129,7 +131,7 @@ class _OcrScreenState extends State<OcrScreen> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not choose PDF: $e')));
+        ).showSnackBar(SnackBar(content: Text(friendlyPdfError(e, 'Could not select the PDF. Try again.'))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -304,7 +306,7 @@ class _OcrScreenState extends State<OcrScreen> {
         setState(() => _status = 'OCR failed.');
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('OCR failed: $e')));
+        ).showSnackBar(SnackBar(content: Text(friendlyPdfError(e, 'Could not recognize text. Try a clearer document or fewer pages.'))));
       }
     } finally {
       try { await writer?.close(); } catch (_) {}
@@ -313,7 +315,7 @@ class _OcrScreenState extends State<OcrScreen> {
       if (mounted) setState(() => _busy = false);
     }
     } catch (e) {
-      if (mounted) setState(() => _status = 'Could not start OCR: $e');
+      if (mounted) setState(() => _status = friendlyPdfError(e, 'Could not start text recognition. Try again.'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -408,14 +410,14 @@ class _OcrScreenState extends State<OcrScreen> {
         setState(() => _status = 'Searchable PDF failed.');
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Searchable PDF failed: $e')));
+        ).showSnackBar(SnackBar(content: Text(friendlyPdfError(e, 'Could not create the searchable PDF. Try fewer pages.'))));
       }
     } finally {
       _operation = null;
       if (mounted) setState(() => _busy = false);
     }
     } catch (e) {
-      if (mounted) setState(() => _status = 'Could not start OCR: $e');
+      if (mounted) setState(() => _status = friendlyPdfError(e, 'Could not start text recognition. Try again.'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -507,26 +509,17 @@ class _OcrScreenState extends State<OcrScreen> {
                 icon: const Icon(Icons.document_scanner_outlined), label: const Text('Select text directly on image'),
               ),
               const SizedBox(height: 18),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: (_source == null || _busy) ? null : _extract,
-                      icon: const Icon(Icons.text_snippet_outlined),
-                      label: const Text('Extract text'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: (_source == null || _busy)
-                          ? null
-                          : _makeSearchable,
-                      icon: const Icon(Icons.manage_search_rounded),
-                      label: const Text('Make searchable'),
-                    ),
-                  ),
-                ],
+              AdaptiveActionPair(
+                first: OutlinedButton.icon(
+                  onPressed: (_source == null || _busy) ? null : _extract,
+                  icon: const Icon(Icons.text_snippet_outlined),
+                  label: const Text('Extract text'),
+                ),
+                second: FilledButton.icon(
+                  onPressed: (_source == null || _busy) ? null : _makeSearchable,
+                  icon: const Icon(Icons.manage_search_rounded),
+                  label: const Text('Make searchable'),
+                ),
               ),
               if (_busy) ...[
                 const SizedBox(height: 18),
@@ -542,13 +535,15 @@ class _OcrScreenState extends State<OcrScreen> {
               ],
               if (text != null) ...[
                 const SizedBox(height: 20),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       'Recognized text',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
-                    const Spacer(),
                     TextButton.icon(
                       onPressed: () async {
                         await Clipboard.setData(ClipboardData(text: text));
@@ -572,7 +567,7 @@ class _OcrScreenState extends State<OcrScreen> {
                             await SharePlus.instance.share(ShareParams(files: [XFile(_textFile!.path)]));
                           } catch (error) {
                             if (context.mounted) { ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Sharing failed. Please retry: $error'))); }
+                              SnackBar(content: Text(friendlyPdfError(error, 'Could not share the text file. Try again.')))); }
                           }
                         },
                       ),

@@ -1,3 +1,5 @@
+import 'adaptive_action_pair.dart';
+import 'pdf_user_error.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -162,7 +164,7 @@ class _PdfToJpgScreenState extends State<PdfToJpgScreen> {
           setState(() => _status = 'Conversion failed.');
           ScaffoldMessenger.of(
             context,
-          ).showSnackBar(SnackBar(content: Text('PDF to JPG failed: $e')));
+          ).showSnackBar(SnackBar(content: Text(friendlyPdfError(e, 'Could not convert the PDF. Check the file and try again.'))));
         }
       } finally {
         _operation = null;
@@ -181,7 +183,7 @@ class _PdfToJpgScreenState extends State<PdfToJpgScreen> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Could not choose PDF: $e')));
+        ).showSnackBar(SnackBar(content: Text(friendlyPdfError(e, 'Could not select the PDF. Try again.'))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -196,7 +198,7 @@ class _PdfToJpgScreenState extends State<PdfToJpgScreen> {
         files: [for (final i in _selected.toList()..sort()) XFile(_images[i].path)],
         text: 'PDF pages exported by ScanLumo'));
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sharing failed. Please retry: $error')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(friendlyPdfError(error, 'Could not share the selected images. Try again.'))));
     } finally { if (mounted) setState(() => _busy = false); }
   }
 
@@ -433,28 +435,17 @@ class _PdfToJpgScreenState extends State<PdfToJpgScreen> {
               if (_images.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.all(12),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: (_busy || _selected.isEmpty)
-                              ? null
-                              : _shareSelected,
-                          icon: const Icon(Icons.share_rounded),
-                          label: Text('Share (${_selected.length})'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: (_busy || _selected.isEmpty)
-                              ? null
-                              : _saveSelected,
-                          icon: const Icon(Icons.photo_library_rounded),
-                          label: Text('Save (${_selected.length})'),
-                        ),
-                      ),
-                    ],
+                  child: AdaptiveActionPair(
+                    first: OutlinedButton.icon(
+                      onPressed: (_busy || _selected.isEmpty) ? null : _shareSelected,
+                      icon: const Icon(Icons.share_rounded),
+                      label: Text('Share (${_selected.length})'),
+                    ),
+                    second: FilledButton.icon(
+                      onPressed: (_busy || _selected.isEmpty) ? null : _saveSelected,
+                      icon: const Icon(Icons.photo_library_rounded),
+                      label: Text('Save (${_selected.length})'),
+                    ),
                   ),
                 ),
             ],

@@ -1,3 +1,4 @@
+import 'pdf_user_error.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -109,7 +110,7 @@ class _PageOrganizerScreenState extends State<PageOrganizerScreen> {
         setState(() => _status = 'Could not open PDF.');
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Open failed: $e')));
+        ).showSnackBar(SnackBar(content: Text(friendlyPdfError(e, 'Could not open the PDF. Check the file and try again.'))));
       }
     } finally {
       if (_source?.path != candidate?.path || !mounted) {
@@ -190,7 +191,7 @@ class _PageOrganizerScreenState extends State<PageOrganizerScreen> {
         setState(() => _status = 'Save failed.');
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Organizer failed: $e')));
+        ).showSnackBar(SnackBar(content: Text(friendlyPdfError(e, 'Could not save the page changes. Try again.'))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);

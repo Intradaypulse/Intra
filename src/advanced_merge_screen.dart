@@ -1,3 +1,4 @@
+import 'pdf_user_error.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -130,7 +131,7 @@ class _AdvancedMergeScreenState extends State<AdvancedMergeScreen> {
       if (mounted) setState(() => _status = '${_items.length} PDF(s). Drag to reorder before merging.');
     } catch (e) {
       if (mounted) { ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not add PDF: $e')),
+        SnackBar(content: Text(friendlyPdfError(e, 'Could not add this PDF. Check that it opens and try again.'))),
       );
       }
     } finally {
@@ -172,7 +173,7 @@ class _AdvancedMergeScreenState extends State<AdvancedMergeScreen> {
       if (mounted) {
         setState(() => _status = 'Merge failed.');
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Merge failed: $e')),
+          SnackBar(content: Text(friendlyPdfError(e, 'Could not merge the PDFs. Check the selected files and try again.'))),
         );
       }
     } finally {

@@ -1,3 +1,4 @@
+import 'pdf_user_error.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -138,7 +139,7 @@ class _SignaturePlacementScreenState extends State<SignaturePlacementScreen> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text('Could not load PDF: $e')));
+              .showSnackBar(SnackBar(content: Text(friendlyPdfError(e, 'Could not open the PDF. Check the file and try again.'))));
         }
       } finally {
         if (picked.path != file.path) {
@@ -155,7 +156,7 @@ class _SignaturePlacementScreenState extends State<SignaturePlacementScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Could not choose PDF: $e')));
+            .showSnackBar(SnackBar(content: Text(friendlyPdfError(e, 'Could not select the PDF. Try again.'))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -371,7 +372,7 @@ class _SignaturePlacementScreenState extends State<SignaturePlacementScreen> {
       if (mounted) {
         setState(() => _status = 'Could not apply signature.');
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Signature failed: $e')));
+            .showSnackBar(SnackBar(content: Text(friendlyPdfError(e, 'Could not apply the signature. Check your placement and try again.'))));
       }
     } finally {
       if (mounted) setState(() => _busy = false);

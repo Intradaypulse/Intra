@@ -1,3 +1,4 @@
+import 'pdf_user_error.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -53,7 +54,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
       }
     } catch (e) {
       if (mounted) { ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not choose PDF: $e')));
+        SnackBar(content: Text(friendlyPdfError(e, 'Could not select the PDF. Try again.'))));
       }
     } finally {
       if (candidate != null && (_source?.path != candidate.path || !mounted)) {
@@ -85,7 +86,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Protection failed: $e')),
+          SnackBar(content: Text(friendlyPdfError(e, 'Could not password-protect this PDF. Check the file and try again.'))),
         );
       }
     } finally {
@@ -109,7 +110,7 @@ class _SecurityScreenState extends State<SecurityScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Unlock failed: $e')),
+          SnackBar(content: Text(friendlyPdfError(e, 'Could not unlock this PDF. Check the password and try again.'))),
         );
       }
     } finally {
