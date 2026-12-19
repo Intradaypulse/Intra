@@ -8,6 +8,7 @@ class OcrLanguage {
 const ocrLanguages = [
   OcrLanguage('Detect automatically', null),
   OcrLanguage('Hindi', TextRecognitionScript.devanagiri),
+  OcrLanguage('Sanskrit (experimental)', TextRecognitionScript.devanagiri),
   OcrLanguage('Marathi', TextRecognitionScript.devanagiri),
   OcrLanguage('Nepali', TextRecognitionScript.devanagiri),
   OcrLanguage('English', TextRecognitionScript.latin),
@@ -45,4 +46,69 @@ double ocrScriptScore(RecognizedText result, TextRecognitionScript script) {
     }
   }
   return score;
+}
+
+String ocrModelLabel(TextRecognitionScript script) => switch (script) {
+  TextRecognitionScript.latin => 'Latin',
+  TextRecognitionScript.devanagiri => 'Devanagari + Latin',
+  TextRecognitionScript.chinese => 'Chinese + Latin',
+  TextRecognitionScript.japanese => 'Japanese + Latin',
+  TextRecognitionScript.korean => 'Korean + Latin',
+};
+
+final _devanagariWord = RegExp(r'[\u0900-\u0963\u0972-\u097F]+');
+
+/// Require several actual letters across native-script runs, not signs,
+/// numbers, or one short false positive.
+bool _hasDevanagariText(RecognizedText result) {
+  final distinctWords = <String>{};
+  var lettersFound = 0;
+  for (final block in result.blocks) {
+    for (final line in block.lines) {
+      final confidence = line.confidence;
+      if (confidence != null && confidence > 0 && confidence < .55) continue;
+      for (final token in _devanagariWord.allMatches(line.text)) {
+        final word = token.group(0)!;
+        final letters = word.runes.where((rune) =>
+          (rune >= 0x0904 && rune <= 0x0939) ||
+          (rune >= 0x0958 && rune <= 0x0961) ||
+          (rune >= 0x0972 && rune <= 0x097F),
+        ).length;
+        if (letters >= 2 && distinctWords.add(word)) {
+          lettersFound += letters;
+          if (distinctWords.length >= 2 && lettersFound >= 6) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/// Preserve the leading native score and one Devanagari alternative. The
+/// Android ML Kit Devanagari recognizer also handles Latin. An English-heavy
+/// page can therefore keep meaningful Devanagari, instead of Latin-only noise.
+class OcrPageModelSelection {
+  RecognizedText? _best;
+  RecognizedText? _devanagari;
+  var _bestScore = -1.0;
+  var _script = TextRecognitionScript.latin;
+
+  void consider(TextRecognitionScript script, RecognizedText text) {
+    if (script == TextRecognitionScript.devanagiri) _devanagari = text;
+    final score = ocrScriptScore(text, script);
+    if (_best == null || score > _bestScore) {
+      _best = text;
+      _bestScore = score;
+      _script = script;
+    }
+  }
+
+  ({RecognizedText text, TextRecognitionScript script}) get result {
+    final devanagari = _devanagari;
+    if (_script == TextRecognitionScript.latin &&
+        devanagari != null && _hasDevanagariText(devanagari)) {
+      return (text: devanagari, script: TextRecognitionScript.devanagiri);
+    }
+    return (text: _best!, script: _script);
+  }
 }

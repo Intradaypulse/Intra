@@ -57,7 +57,7 @@ class _OcrPagePreviewScreenState extends State<OcrPagePreviewScreen> {
   bool _busy = false;
   String? _error;
   final Set<int> _selected = {};
-  bool _showText = true;
+  bool _showBoxes = false;
   final _imageKey = GlobalKey();
   final _transform = TransformationController();
   void _transformChanged() {
@@ -261,14 +261,41 @@ class _OcrPagePreviewScreenState extends State<OcrPagePreviewScreen> {
     }
   }
 
+  Future<void> _reviewText(String text) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Recognized text'),
+        content: SingleChildScrollView(child: SelectableText(text)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final preview = _preview;
+    final pageText = preview?.text.text ?? '';
+    final canCopyPage = pageText.trim().isNotEmpty;
     final lines = preview == null ? <_OcrHit>[] : _hits(preview);
     return PopScope(
       canPop: !_busy,
       child: Scaffold(
-        appBar: AppBar(title: Text('Copy text • page ${_page + 1}')),
+        appBar: AppBar(
+          title: Text('Copy text • page ${_page + 1}'),
+          actions: [
+            IconButton(
+              tooltip: 'Review recognized text',
+              onPressed: canCopyPage ? () => _reviewText(pageText) : null,
+              icon: const Icon(Icons.subject_rounded),
+            ),
+          ],
+        ),
         bottomNavigationBar: SafeArea(
           child: Wrap(
             alignment: WrapAlignment.center,
@@ -291,9 +318,7 @@ class _OcrPagePreviewScreenState extends State<OcrPagePreviewScreen> {
                 child: const Text('Copy selected'),
               ),
               FilledButton(
-                onPressed: preview == null || lines.isEmpty
-                    ? null
-                    : () => _copy(true),
+                onPressed: canCopyPage ? () => _copy(true) : null,
                 child: const Text('Copy page'),
               ),
               IconButton(
@@ -326,13 +351,7 @@ class _OcrPagePreviewScreenState extends State<OcrPagePreviewScreen> {
                     for (final script in TextRecognitionScript.values)
                       DropdownMenuItem(
                         value: script,
-                        child: Text(
-                          ocrLanguages
-                              .firstWhere(
-                                (language) => language.script == script,
-                              )
-                              .name,
-                        ),
+                        child: Text(ocrModelLabel(script)),
                       ),
                   ],
                   onChanged: _busy
@@ -356,15 +375,15 @@ class _OcrPagePreviewScreenState extends State<OcrPagePreviewScreen> {
                   child: Text(
                     lines.isEmpty
                         ? 'No text found. Try another OCR model.'
-                        : 'Long-press to select a paragraph. Drag the blue handles to adjust it; tap to select individual words. ${preview.languages.isEmpty ? '' : 'Languages: ${preview.languages.join(', ')}'}',
+                        : '${ocrModelLabel(preview.script)} model. Tap a word or long-press to select a paragraph. Review recognized text to check the result.',
                   ),
                 ),
               if (preview != null)
                 SwitchListTile(
                   dense: true,
-                  title: const Text('Show recognized text on image'),
-                  value: _showText,
-                  onChanged: (value) => setState(() => _showText = value),
+                  title: const Text('Show detected word boxes'),
+                  value: _showBoxes,
+                  onChanged: (value) => setState(() => _showBoxes = value),
                 ),
               Expanded(
                 child: _error != null
@@ -443,44 +462,15 @@ class _OcrPagePreviewScreenState extends State<OcrPagePreviewScreen> {
                                                         lines,
                                                         scale,
                                                       ),
-                                                  child: Container(
+                                                  child: DecoratedBox(
                                                     decoration: BoxDecoration(
-                                                      color:
-                                                          _selected.contains(i)
-                                                          ? Colors.blue
-                                                                .withValues(
-                                                                  alpha: .3,
-                                                                )
-                                                          : (_showText
-                                                                ? Colors.white
-                                                                      .withValues(
-                                                                        alpha:
-                                                                            .85,
-                                                                      )
-                                                                : Colors
-                                                                      .transparent),
-                                                      border: Border.all(
-                                                        color: Colors.blue
-                                                            .withValues(
-                                                              alpha: .35,
-                                                            ),
-                                                      ),
+                                                      color: _selected.contains(i)
+                                                          ? Colors.blue.withValues(alpha: .3)
+                                                          : Colors.transparent,
+                                                      border: _showBoxes || _selected.contains(i)
+                                                          ? Border.all(color: Colors.blue.withValues(alpha: .55))
+                                                          : null,
                                                     ),
-                                                    child: _showText
-                                                        ? FittedBox(
-                                                            fit: BoxFit.contain,
-                                                            alignment: Alignment
-                                                                .centerLeft,
-                                                            child: Text(
-                                                              lines[i].text,
-                                                              style:
-                                                                  const TextStyle(
-                                                                    color: Colors
-                                                                        .black,
-                                                                  ),
-                                                            ),
-                                                          )
-                                                        : null,
                                                   ),
                                                 ),
                                               ),

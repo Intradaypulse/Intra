@@ -1285,9 +1285,7 @@ class PdfService {
     final image = img.decodePng(bytes);
     if (image == null) throw StateError('Could not decode page.');
     final file = await _newManagedTempFile('preview_ocr', extension: 'png');
-    RecognizedText? best;
-    var selected = script ?? TextRecognitionScript.latin;
-    var bestScore = -1.0;
+    final selection = OcrPageModelSelection();
     try {
       await file.writeAsBytes(bytes, flush: true);
       for (final candidate in script == null ? TextRecognitionScript.values : [script]) {
@@ -1296,16 +1294,12 @@ class PdfService {
         try {
           final text = await recognizer.processImage(InputImage.fromFilePath(file.path));
           control?.check();
-          final score = ocrScriptScore(text, candidate);
-          if (best == null || score > bestScore) {
-            best = text;
-            selected = candidate;
-            bestScore = score;
-          }
+          selection.consider(candidate, text);
         } finally { await recognizer.close(); }
       }
+      final result = selection.result;
       return OcrPagePreview(bytes: bytes, width: image.width, height: image.height,
-        text: best!, script: selected);
+        text: result.text, script: result.script);
     } finally { await secureDeleteTemporary(file); }
   }
 
