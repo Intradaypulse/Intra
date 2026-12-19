@@ -172,11 +172,13 @@ void main() {
           FlashMode.off,
         );
       }
+      final beforePause = tester.widget<CameraPreview>(find.byType(CameraPreview)).controller;
       debugPrint('SMOKE: camera pause/resume');
       binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump(const Duration(seconds: 2));
-      await _waitFor(tester, find.byType(CameraPreview));
+      await _waitFor(tester, _reopenedPreview(beforePause));
+      debugPrint('SMOKE: camera reopened with a new initialized controller');
 
       await tester.pageBack();
       await _settle(tester);
@@ -197,10 +199,11 @@ void main() {
       expect(find.byTooltip('Capture photo'), findsOneWidget);
       expect(find.byType(Switch), findsNothing);
       expect(tester.widget<CameraPreview>(preview).controller.value.isStreamingImages, isFalse);
+      final beforePause = tester.widget<CameraPreview>(preview).controller;
       binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump(const Duration(seconds: 2));
-      await _waitFor(tester, preview);
+      await _waitFor(tester, _reopenedPreview(beforePause));
       expect(tester.widget<CameraPreview>(preview).controller.value.isStreamingImages, isFalse);
     } finally {
       await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
@@ -281,6 +284,13 @@ Future<void> _settle(WidgetTester tester) async {
     const Duration(seconds: 30),
   );
 }
+
+Finder _reopenedPreview(CameraController beforePause) => find.byWidgetPredicate(
+  (widget) => widget is CameraPreview &&
+      !identical(widget.controller, beforePause) &&
+      widget.controller.value.isInitialized,
+  description: 'camera preview reopened with a new initialized controller',
+);
 
 Future<void> _waitFor(WidgetTester tester, Finder finder) async {
   final deadline = DateTime.now().add(const Duration(seconds: 30));
