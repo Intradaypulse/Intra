@@ -91,42 +91,55 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 onPageChanged: (value) => setState(() => _page = value),
                 itemBuilder: (context, index) {
                   final item = _items[index];
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 28),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          width: 116,
-                          height: 116,
-                          decoration: BoxDecoration(
-                            color: colors.primaryContainer,
-                            borderRadius: BorderRadius.circular(32),
+                  return LayoutBuilder(builder: (context, constraints) {
+                    return SingleChildScrollView(
+                      key: ValueKey('onboarding-content-$index'),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 116,
+                                  height: 116,
+                                  decoration: BoxDecoration(
+                                    color: colors.primaryContainer,
+                                    borderRadius: BorderRadius.circular(32),
+                                  ),
+                                  child: Icon(
+                                    item.icon,
+                                    size: 58,
+                                    color: colors.primary,
+                                  ),
+                                ),
+                                const SizedBox(height: 28),
+                                Semantics(
+                                  header: true,
+                                  child: Text(
+                                    item.title,
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .headlineSmall
+                                        ?.copyWith(fontWeight: FontWeight.w800),
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                Text(
+                                  item.body,
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context).textTheme.bodyLarge,
+                                ),
+                              ],
+                            ),
                           ),
-                          child: Icon(
-                            item.icon,
-                            size: 58,
-                            color: colors.primary,
-                          ),
                         ),
-                        const SizedBox(height: 34),
-                        Text(
-                          item.title,
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context)
-                              .textTheme
-                              .headlineSmall
-                              ?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          item.body,
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodyLarge,
-                        ),
-                      ],
-                    ),
-                  );
+                      ),
+                    );
+                  });
                 },
               ),
             ),
@@ -134,23 +147,28 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
               child: Column(
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      for (var i = 0; i < _items.length; i++)
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          width: i == _page ? 24 : 8,
-                          height: 8,
-                          margin: const EdgeInsets.symmetric(horizontal: 4),
-                          decoration: BoxDecoration(
-                            color: i == _page
-                                ? colors.primary
-                                : colors.outlineVariant,
-                            borderRadius: BorderRadius.circular(8),
+                  Semantics(
+                    label: 'Introduction page ${_page + 1} of ${_items.length}',
+                    liveRegion: true,
+                    excludeSemantics: true,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        for (var i = 0; i < _items.length; i++)
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            width: i == _page ? 24 : 8,
+                            height: 8,
+                            margin: const EdgeInsets.symmetric(horizontal: 4),
+                            decoration: BoxDecoration(
+                              color: i == _page
+                                  ? colors.primary
+                                  : colors.outlineVariant,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 22),
                   SizedBox(

@@ -27,6 +27,7 @@ import 'removed_pdfs_screen.dart';
 import 'live_scanner_screen.dart';
 import 'lru_future_cache.dart';
 import 'pdf_service.dart';
+import 'pdf_user_error.dart';
 import 'pdf_password_dialog.dart';
 import 'pdf_name_dialog.dart';
 import 'pdf_viewer.dart';
@@ -535,7 +536,10 @@ class _HomeScreenState extends State<HomeScreen> {
         SnackBar(content: Text('Saved ${pages.length} JPG image(s) to Gallery'))); }
     } catch (error) {
       if (mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('JPG export incomplete: $error. Captured images are retained.'),
+        content: Text(
+          '${friendlyPdfError(error, 'Could not export all JPG images.')} '
+          'Captured images are retained.',
+        ),
         action: SnackBarAction(label: 'Retry', onPressed: () => _saveCaptured(pages, format)),
       )); }
     } finally { if (mounted) setState(() => _busy = false); }
@@ -552,10 +556,21 @@ class _HomeScreenState extends State<HomeScreen> {
       await _register(output);
       await _scanDrafts.discard(pages);
       if (mounted) { ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Saved ${pages.length}-page scan'))); }
+        SnackBar(
+          content: Text('Saved ${pages.length}-page scan'),
+          duration: const Duration(seconds: 8),
+          action: SnackBarAction(
+            label: 'Open PDF',
+            onPressed: () => _openPath(output.path, output.uri.pathSegments.last),
+          ),
+        ),
+      ); }
     } catch (error) {
       if (mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Scan not saved: $error. Captured pages are retained.'),
+        content: Text(
+          '${friendlyPdfError(error, 'Could not save the scan.')} '
+          'Captured pages are retained.',
+        ),
         duration: const Duration(seconds: 15),
         action: SnackBarAction(label: 'Retry', onPressed: () => _saveScan(pages)),
       )); }

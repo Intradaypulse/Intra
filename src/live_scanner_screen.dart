@@ -108,8 +108,7 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
       await controller.initialize();
 
       if (!mounted || _disposed || !_foreground) {
-        _controller = null;
-        await controller.dispose();
+        await _teardownCamera();
         return;
       }
 
@@ -484,13 +483,19 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
     _captureStatus = AutoCaptureStatus.searching;
     _detectAspect = null;
     final controller = _controller;
-    try {
-      await _pauseStream();
-    } catch (_) {}
-    _controller = null;
-    try {
-      await controller?.dispose();
-    } catch (_) {}
+    await retireScannerCamera(
+      stopAnalysis: _pauseStream,
+      pauseAndroidPreview: Platform.isAndroid &&
+              controller != null &&
+              controller.value.isInitialized &&
+              !controller.value.isPreviewPaused
+          ? controller.pausePreview
+          : null,
+      disposeCamera: () async {
+        _controller = null;
+        await controller?.dispose();
+      },
+    );
     if (mounted && !_disposed) setState(() => _ready = false);
   }
 
@@ -739,6 +744,38 @@ class ScannerAutoCaptureToggle extends StatelessWidget {
       inactiveTrackColor: Colors.grey.shade700,
     );
   }
+}
+
+/// CameraX 0.7.5+1 releases the Flutter surface before unbinding its use cases
+/// in dispose(). On Android 7's legacy camera shim, in-flight capture callbacks
+/// can then reach the abandoned surface and crash the process. Explicitly
+/// unbind Preview first, give native callbacks a short drain window, and only
+/// then dispose; this reduces the race without changing the camera backend.
+@visibleForTesting
+Future<void> retireScannerCamera({
+  required Future<void> Function() stopAnalysis,
+  required Future<void> Function() disposeCamera,
+  Future<void> Function()? pauseAndroidPreview,
+  Duration pauseTimeout = const Duration(seconds: 2),
+  Duration previewDrain = const Duration(milliseconds: 250),
+}) async {
+  try {
+    await stopAnalysis();
+  } catch (_) {}
+  if (pauseAndroidPreview != null) {
+    try {
+      await pauseAndroidPreview().timeout(pauseTimeout);
+      if (previewDrain > Duration.zero) {
+        await Future<void>.delayed(previewDrain);
+      }
+    } catch (_) {
+      // A failed or stuck native pause must not prevent cleanup/retry.
+      debugPrint('ScanLumo: camera preview pause did not complete.');
+    }
+  }
+  try {
+    await disposeCamera();
+  } catch (_) {}
 }
 
 /// The camera status/recovery view can be tested without a real camera plugin.
