@@ -8,6 +8,7 @@ import 'package:pdf_manipulator/pdf_manipulator.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'pdf_service.dart';
+import 'tool_action_header.dart';
 
 class PdfToJpgScreen extends StatefulWidget {
   const PdfToJpgScreen({super.key, required this.service});
@@ -325,21 +326,16 @@ class _PdfToJpgScreenState extends State<PdfToJpgScreen> {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        (_source == null ? null : widget.service.displayName(_source!)) ?? _status,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton(
-                      onPressed: _busy ? null : _pickAndConvert,
-                      child: Text(_source == null ? 'Choose PDF' : 'Change'),
-                    ),
-                  ],
+                child: ToolActionHeader(
+                  status: Text(
+                    (_source == null ? null : widget.service.displayName(_source!)) ?? _status,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  primary: OutlinedButton(
+                    onPressed: _busy ? null : _pickAndConvert,
+                    child: Text(_source == null ? 'Choose PDF' : 'Change'),
+                  ),
                 ),
               ),
               if (_busy) ...[

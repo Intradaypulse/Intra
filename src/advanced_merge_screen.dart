@@ -8,6 +8,7 @@ import 'package:pdf_manipulator/pdf_manipulator.dart';
 
 import 'pdf_service.dart';
 import 'output_protection.dart';
+import 'tool_action_header.dart';
 
 class _MergeItem {
   _MergeItem({
@@ -191,6 +192,35 @@ class _AdvancedMergeScreenState extends State<AdvancedMergeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final header = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      child: ToolActionHeader(
+        status: Text(_status),
+        primary: OutlinedButton.icon(
+          onPressed: _busy ? null : _add,
+          icon: const Icon(Icons.add),
+          label: const Text('Add'),
+        ),
+      ),
+    );
+    final submit = Padding(
+      padding: const EdgeInsets.all(16),
+      child: SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          onPressed:
+              (_busy || _items.length < 2) ? null : _merge,
+          icon: _busy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.call_merge_rounded),
+          label: Text('Merge ${_items.length} PDFs'),
+        ),
+      ),
+    );
     return PopScope(
       canPop: !_busy,
       child: Scaffold(
@@ -205,35 +235,27 @@ class _AdvancedMergeScreenState extends State<AdvancedMergeScreen> {
           ],
         ),
         body: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(_status)),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: _busy ? null : _add,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add'),
+          child: _items.isEmpty
+              ? ListView(children: [
+                  header,
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.call_merge_rounded, size: 84),
+                        SizedBox(height: 12),
+                        Text('Add PDFs to begin', textAlign: TextAlign.center),
+                      ],
                     ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: _items.isEmpty
-                    ? const Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.call_merge_rounded, size: 84),
-                            SizedBox(height: 12),
-                            Text('Add PDFs to begin'),
-                          ],
-                        ),
-                      )
-                    : ReorderableListView.builder(
+                  ),
+                  submit,
+                ])
+              : Column(
+                  children: [
+                    header,
+                    Expanded(
+                      child: ReorderableListView.builder(
                         padding: const EdgeInsets.fromLTRB(12, 4, 12, 100),
                         itemCount: _items.length,
                         buildDefaultDragHandles: !_busy,
@@ -298,27 +320,10 @@ class _AdvancedMergeScreenState extends State<AdvancedMergeScreen> {
                           );
                         },
                       ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed:
-                        (_busy || _items.length < 2) ? null : _merge,
-                    icon: _busy
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.call_merge_rounded),
-                    label: Text('Merge ${_items.length} PDFs'),
-                  ),
+                    ),
+                    submit,
+                  ],
                 ),
-              ),
-            ],
-          ),
         ),
       ),
     );

@@ -15,6 +15,7 @@ import 'lru_future_cache.dart';
 import 'signature_screen.dart';
 import 'signature_geometry.dart';
 import 'signature_image.dart';
+import 'tool_action_header.dart';
 
 class SignaturePlacementScreen extends StatefulWidget {
   const SignaturePlacementScreen({
@@ -434,30 +435,20 @@ class _SignaturePlacementScreenState extends State<SignaturePlacementScreen> {
                   children: [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              _status,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          OutlinedButton(
-                            onPressed: _busy ? null : _pickPdf,
-                            child: Text(
-                              _source == null ? 'Choose PDF' : 'Change',
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          FilledButton.tonal(
-                            onPressed: _busy ? null : _drawSignature,
-                            child: Text(
-                              signature == null ? 'Draw' : 'Change sign',
-                            ),
-                          ),
-                        ],
+                      child: ToolActionHeader(
+                        status: Text(
+                          _status,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        primary: OutlinedButton(
+                          onPressed: _busy ? null : _pickPdf,
+                          child: Text(_source == null ? 'Choose PDF' : 'Change'),
+                        ),
+                        secondary: FilledButton.tonal(
+                          onPressed: _busy ? null : _drawSignature,
+                          child: Text(signature == null ? 'Draw' : 'Change sign'),
+                        ),
                       ),
                     ),
                     Align(

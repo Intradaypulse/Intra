@@ -9,6 +9,7 @@ import 'lru_future_cache.dart';
 import 'pdf_service.dart';
 import 'output_protection.dart';
 import 'pdf_password_dialog.dart';
+import 'tool_action_header.dart';
 
 class _PageItem {
   _PageItem({required this.originalIndex});
@@ -222,22 +223,17 @@ class _PageOrganizerScreenState extends State<PageOrganizerScreen> {
                 color: Theme.of(context).colorScheme.surfaceContainerLow,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _status,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton.icon(
-                        onPressed: _busy ? null : _pick,
-                        icon: const Icon(Icons.folder_open_rounded),
-                        label: Text(_source == null ? 'Choose PDF' : 'Change'),
-                      ),
-                    ],
+                  child: ToolActionHeader(
+                    status: Text(
+                      _status,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    primary: OutlinedButton.icon(
+                      onPressed: _busy ? null : _pick,
+                      icon: const Icon(Icons.folder_open_rounded),
+                      label: Text(_source == null ? 'Choose PDF' : 'Change'),
+                    ),
                   ),
                 ),
               ),
