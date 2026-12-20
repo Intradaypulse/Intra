@@ -10,6 +10,7 @@ import 'manual_crop_screen.dart';
 import 'scan_temp_session.dart';
 import 'scan_draft_store.dart';
 import 'scan_capture_gate.dart';
+import 'serial_executor.dart';
 
 class LiveScannerScreen extends StatefulWidget {
   const LiveScannerScreen({super.key, this.photoMode = false});
@@ -38,19 +39,22 @@ class _LiveScannerScreenState extends State<LiveScannerScreen>
   final List<File> _pages = [];
   final ScanTempSession _tempSession = ScanTempSession();
 
-  Future<void> _cameraQueue = Future<void>.value();
+  // CameraX owns a shared native session. A scanner route can dispose
+  // asynchronously while a new route is already mounting. Wait for the old
+  // route's retirement before opening the new controller.
+  static final _cameraQueue = SerialExecutor();
   bool _foreground = true;
   bool _disposed = false;
   bool _leaving = false;
   bool _confirmingExit = false;
   final _drafts = ScanDraftStore();
 
-  Future<void> _queueCamera(Future<void> Function() action) {
-    final next = _cameraQueue.then((_) => action());
-    _cameraQueue = next.catchError((Object _) {
+  Future<void> _queueCamera(Future<void> Function() action) async {
+    try {
+      await _cameraQueue.run(action);
+    } catch (_) {
       _fail('The camera stopped responding. Try again.');
-    });
-    return _cameraQueue;
+    }
   }
 
   bool _starting = false;
