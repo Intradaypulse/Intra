@@ -184,6 +184,26 @@ void main() {
       await _settle(tester);
       expect(find.text('ScanLumo Beta'), findsOneWidget);
       debugPrint('SMOKE: lifecycle checks complete');
+
+      // Exercise the user-facing route immediately after closing document
+      // scanning. The SDK is shared even though the two widgets are separate.
+      final photoTool = find.text('Camera photo');
+      if (photoTool.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(photoTool, 120);
+      } else {
+        await tester.ensureVisible(photoTool);
+      }
+      debugPrint('SMOKE: opening Camera photo from Home after Scan document');
+      await tester.tap(photoTool);
+      final photoPreview = find.byType(CameraPreview);
+      await _waitFor(tester, photoPreview);
+      expect(find.text('Capture original photo'), findsOneWidget);
+      expect(find.byTooltip('Capture photo'), findsOneWidget);
+      expect(tester.widget<CameraPreview>(photoPreview).controller.value.isStreamingImages, isFalse);
+      debugPrint('SMOKE: Original Photo preview ready from Home');
+      await tester.pageBack();
+      await _settle(tester);
+      expect(find.text('ScanLumo Beta'), findsOneWidget);
     },
     timeout: const Timeout(Duration(minutes: 3)),
   );
